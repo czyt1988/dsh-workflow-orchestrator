@@ -181,3 +181,80 @@ export function changelogProblems(text, version) {
   if (!changelog.links.has(version)) problems.push(`CHANGELOG 缺少 \`[${version}]\` 链接定义`)
   return problems
 }
+
+/**
+ * 从 `package.json` 的 `repository.url` 取 `owner/repo`。
+ *
+ * 支持 `git+https://…`、`https://github.com/o/r(.git)` 与 `git@github.com:o/r.git`。
+ * 取不到就抛错：宁可让发布失败，也不要发出指向错误仓库的链接。
+ *
+ * @param {string | undefined} repositoryUrl - 清单里的 `repository.url`。
+ * @returns {string} 形如 `owner/repo`。
+ */
+export function githubSlug(repositoryUrl) {
+  if (typeof repositoryUrl !== 'string' || repositoryUrl.trim() === '') {
+    throw new Error('package.json 缺少 repository.url，无法生成绝对链接')
+  }
+  const trimmed = repositoryUrl.trim().replace(/^git\+/, '')
+  const scp = /^git@github\.com:([^/]+)\/(.+?)(?:\.git)?$/.exec(trimmed)
+  const web = /github\.com[/:]([^/]+)\/(.+?)(?:\.git)?$/.exec(trimmed)
+  const match = scp ?? web
+  if (match === null) throw new Error(`无法从 repository.url 解析 GitHub 仓库：${repositoryUrl}`)
+  return `${match[1]}/${match[2]}`
+}
+
+/**
+ * Release 正文的链接基址：仓库内文件指向发布 tag 的那一份快照。
+ *
+ * @param {string} slug - `owner/repo`。
+ * @param {string} tag - 形如 `v0.5.0`。
+ * @returns {string} 不带结尾斜杠的基址。
+ */
+export function releaseBaseUrl(slug, tag) {
+  if (typeof slug !== 'string' || !/^[^/]+\/[^/]+$/.test(slug)) {
+    throw new Error(`仓库标识不合法：${slug}`)
+  }
+  if (typeof tag !== 'string' || tag.trim() === '') throw new Error('缺少发布 tag')
+  return `https://github.com/${slug}/blob/${tag.trim()}`
+}
+
+/** 仓库内相对路径的规范化；越出仓库根时返回 `undefined`。 */
+function normalizeRepoPath(path) {
+  const segments = []
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      if (segments.length === 0) return undefined
+      segments.pop()
+      continue
+    }
+    segments.push(segment)
+  }
+  return segments.length === 0 ? undefined : segments.join('/')
+}
+
+/**
+ * 把 Markdown 里仓库内的相对链接改写成绝对链接。
+ *
+ * Release 正文渲染在 `/releases/tag/<tag>` 下，相对链接（`[CHANGELOG.md](CHANGELOG.md)`）
+ * 会被解析成 `/releases/tag/CHANGELOG.md` 而 404，所以发布前必须改写。
+ * 已是绝对地址、协议相对地址与纯锚点（`#section`）保持原样；路径片段原样保留。
+ *
+ * @param {string} markdown - 待改写的正文。
+ * @param {string} base - 不带结尾斜杠的链接基址，见 {@link releaseBaseUrl}。
+ * @returns {string} 改写后的正文。
+ */
+export function absolutizeLinks(markdown, base) {
+  if (typeof markdown !== 'string' || markdown === '') return markdown
+  const prefix = base.replace(/\/+$/, '')
+  return markdown.replace(/(!?)\[([^\]]*)\]\(([^()\s]*)(\s+"[^"]*")?\)/g, (whole, bang, text, target, title = '') => {
+    const hashIndex = target.indexOf('#')
+    const path = hashIndex === -1 ? target : target.slice(0, hashIndex)
+    const fragment = hashIndex === -1 ? '' : target.slice(hashIndex)
+    // 绝对地址、协议相对地址与纯锚点保持原样。
+    if (path === '' || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) || path.startsWith('//')) return whole
+    const normalized = normalizeRepoPath(path)
+    if (normalized === undefined) return whole
+    return `${bang}[${text}](${prefix}/${encodeURI(normalized)}${fragment}${title})`
+  })
+}

@@ -181,6 +181,8 @@ git push origin main v0.2.0
 - CHANGELOG 有对应版本段与日期、`[Unreleased]` 已清空、compare 与 release 链接指向该版本；
 - 传入的 tag 与 `package.json` 版本完全一致。
 
+发布正文由 [`tools/release-notes.mjs`](../../tools/release-notes.mjs) 从 CHANGELOG 的对应版本段生成。Release 页面渲染在 `/releases/tag/<tag>` 下，CHANGELOG 里的仓库相对链接（`[CHANGELOG.md](CHANGELOG.md)`）在那里会被解析成 `/releases/tag/CHANGELOG.md` 而 404，所以生成时会把它们改写成 `https://github.com/<owner>/<repo>/blob/<tag>/…` 绝对地址；绝对地址、协议相对地址与纯锚点保持原样，越出仓库根的 `../` 路径也保持原样（宁可不改，也不猜一个地址）。
+
 ### 4.4 首次发布与切换到 OIDC
 
 npm 只允许给**已存在**的包配置 Trusted Publisher，所以第一次发布需要一个一次性令牌，之后不再需要：

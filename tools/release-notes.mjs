@@ -14,7 +14,7 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { releaseNotes } from './lib/changelog.mjs'
+import { absolutizeLinks, githubSlug, releaseBaseUrl, releaseNotes } from './lib/changelog.mjs'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -28,8 +28,11 @@ async function main() {
   const argument = process.argv[2] ?? process.env.GITHUB_REF_NAME
   const version = versionOf(argument ?? manifest.version)
   const changelog = await readFile(join(ROOT, 'CHANGELOG.md'), 'utf8')
-  const notes = releaseNotes(changelog, version)
-  process.stdout.write(`${notes}\n\n---\n\n完整变更见 [CHANGELOG.md](CHANGELOG.md)。\n`)
+  // Release 正文渲染在 /releases/tag/<tag> 下，CHANGELOG 里的相对链接在那里会 404，
+  // 因此统一改写为指向该 tag 快照的绝对地址。
+  const base = releaseBaseUrl(githubSlug(manifest.repository?.url), `v${version}`)
+  const notes = absolutizeLinks(releaseNotes(changelog, version), base)
+  process.stdout.write(`${notes}\n\n---\n\n完整变更见 [CHANGELOG.md](${base}/CHANGELOG.md)。\n`)
 }
 
 main().catch((error) => {

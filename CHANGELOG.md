@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Release 正文里的链接不再 404**：GitHub Release 正文渲染在 `/releases/tag/<tag>` 下，此前直接转发的仓库相对链接（如 `[CHANGELOG.md](CHANGELOG.md)`）会被解析成 `/releases/tag/CHANGELOG.md`。现在 [`tools/release-notes.mjs`](tools/release-notes.mjs) 会把它们改写成指向该 tag 快照的绝对地址 `https://github.com/<owner>/<repo>/blob/<tag>/…`；绝对地址、协议相对地址、纯锚点与越出仓库根的 `../` 路径保持原样。v0.5.0 已发布的正文也已按此修正。
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

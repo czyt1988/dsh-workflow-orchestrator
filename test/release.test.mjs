@@ -8,11 +8,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  absolutizeLinks,
   archiveRelease,
   changelogProblems,
   compareVersions,
+  githubSlug,
   isSemver,
   parseChangelog,
+  releaseBaseUrl,
   releaseNotes,
 } from '../tools/lib/changelog.mjs'
 import { applyVersionRules } from '../tools/lib/version-sync.mjs'
@@ -129,6 +132,69 @@ test('版本号解析与比较', () => {
   assert.equal(compareVersions('0.2.0-rc.1', '0.2.0'), -1)
   assert.equal(compareVersions('0.2.0-rc.2', '0.2.0-rc.1'), 1)
   assert.equal(compareVersions('0.2.0-rc.10', '0.2.0-rc.9'), 1)
+})
+
+test('githubSlug 解析常见的 repository.url 写法', () => {
+  const expected = 'czyt1988/dsh-workflow-orchestrator'
+  assert.equal(githubSlug('git+https://github.com/czyt1988/dsh-workflow-orchestrator.git'), expected)
+  assert.equal(githubSlug('https://github.com/czyt1988/dsh-workflow-orchestrator.git'), expected)
+  assert.equal(githubSlug('https://github.com/czyt1988/dsh-workflow-orchestrator'), expected)
+  assert.equal(githubSlug('git@github.com:czyt1988/dsh-workflow-orchestrator.git'), expected)
+  // 取不到就失败，避免发出指向错误仓库的链接。
+  assert.throws(() => githubSlug(undefined), /repository\.url/)
+  assert.throws(() => githubSlug('https://gitlab.com/a/b.git'), /无法从 repository\.url 解析/)
+})
+
+test('releaseBaseUrl 指向 tag 快照并校验入参', () => {
+  assert.equal(
+    releaseBaseUrl('czyt1988/dsh-workflow-orchestrator', 'v0.5.0'),
+    'https://github.com/czyt1988/dsh-workflow-orchestrator/blob/v0.5.0',
+  )
+  assert.throws(() => releaseBaseUrl('no-slash', 'v0.5.0'), /仓库标识不合法/)
+  assert.throws(() => releaseBaseUrl('a/b', ''), /缺少发布 tag/)
+})
+
+test('absolutizeLinks 改写仓库内相对链接', () => {
+  const base = 'https://github.com/czyt1988/dsh-workflow-orchestrator/blob/v0.5.0'
+  const source = [
+    '- 见 [`lib/host/text.js`](lib/host/text.js)。',
+    '- 见 [CHANGELOG.md](CHANGELOG.md)。',
+    '- 见 [目录](./docs/dev/README.md)。',
+    '- 见 [越界](../../docs/README.md)。',
+    '- 图 ![预览图](docs/assets/images/social-preview.png)。',
+    '- 见 [开发文档](docs/dev/development.md#65-国际化中英双语)。',
+  ].join('\n')
+  const result = absolutizeLinks(source, base)
+  assert.match(result, /\]\(https:\/\/github\.com\/czyt1988\/dsh-workflow-orchestrator\/blob\/v0\.5\.0\/lib\/host\/text\.js\)/)
+  assert.match(result, /\]\(https:\/\/github\.com\/czyt1988\/dsh-workflow-orchestrator\/blob\/v0\.5\.0\/CHANGELOG\.md\)/)
+  // `./` 被规范化掉。
+  assert.match(result, /\]\(https:\/\/github\.com\/czyt1988\/dsh-workflow-orchestrator\/blob\/v0\.5\.0\/docs\/dev\/README\.md\)/)
+  // 越出仓库根的相对路径保持原样：宁可不改，也不要改成一个猜出来的地址。
+  assert.match(result, /\[越界\]\(\.\.\/\.\.\/docs\/README\.md\)/)
+  // 图片同样改写，锚点原样保留。
+  assert.match(result, /!\[\u9884\u89c8\u56fe\]\(https:\/\/github\.com\/czyt1988\/dsh-workflow-orchestrator\/blob\/v0\.5\.0\/docs\/assets\/images\/social-preview\.png\)/)
+  assert.match(result, /development\.md#65-/)
+})
+
+test('absolutizeLinks 保留绝对地址、协议相对地址与纯锚点', () => {
+  const base = 'https://github.com/czyt1988/dsh-workflow-orchestrator/blob/v0.5.0'
+  const source = [
+    '- 见 [npm](https://www.npmjs.com/package/dsh-workflow-orchestrator)。',
+    '- 见 [邮箱](mailto:a@b.c)。',
+    '- 见 [协议相对](//example.com/x)。',
+    '- 见 [本节](#some-section)。',
+  ].join('\n')
+  assert.equal(absolutizeLinks(source, base), source)
+  // 空正文原样返回，不抛错。
+  assert.equal(absolutizeLinks('', base), '')
+})
+
+test('releaseNotes 的输出可以直接配上绝对链接', async () => {
+  const archived = archiveRelease(SAMPLE, '0.2.0', '2026-11-18')
+  const base = releaseBaseUrl(githubSlug('git+https://github.com/czyt1988/dsh-workflow-orchestrator.git'), 'v0.2.0')
+  const notes = absolutizeLinks(releaseNotes(archived, '0.2.0'), base)
+  assert.match(notes, /新功能 A/)
+  assert.doesNotMatch(notes, /\]\((?!https:)/)
 })
 
 test('applyVersionRules 在同一文件上叠加多条规则', () => {
