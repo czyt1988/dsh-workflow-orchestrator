@@ -126,7 +126,7 @@ erDiagram
   }
 ```
 
-`RUN.workflowId` 是逻辑引用：删除工作流时会把它的历史运行一并删掉（[`lib/host/store.js:448`](../../lib/host/store.js#L448)），但文件里没有外键约束。
+`RUN.workflowId` 是逻辑引用：删除工作流时会把它的历史运行一并删掉（[`lib/host/store.js:451`](../../lib/host/store.js#L451)），但文件里没有外键约束。
 
 `RUN_NODE.status` 取 7 种状态之一：`pending` / `running` / `completed` / `failed` / `cancelled` / `skipped` / `not-run`（未执行，仅范围执行时出现）。判断节点还会在节点状态里携带 `decision`（`CONTINUE` / `STOP`）。`SETTINGS.workspaceColors` 是可缺省的对象，最多 40 项。
 
@@ -144,7 +144,7 @@ erDiagram
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `version` | number | 当前常量 `STATE_VERSION = 1`（[`lib/host/store.js:21`](../../lib/host/store.js#L21)）。读取时不校验旧值，写回总是 1，暂无迁移逻辑 |
-| `activeWorkflowId` | string \| null | 面板上次显示的工作流；加载时若指向不存在的工作流，回退到第一个或 `null`（[`lib/host/store.js:390`](../../lib/host/store.js#L390)） |
+| `activeWorkflowId` | string \| null | 面板上次显示的工作流；加载时若指向不存在的工作流，回退到第一个或 `null`（[`lib/host/store.js:393`](../../lib/host/store.js#L393)） |
 | `workflows` | object[] | 工作流定义数组，文档顺序即面板下拉顺序 |
 | `runs` | object[] | 已完成运行的 compact 记录，最旧在前 |
 
@@ -347,7 +347,7 @@ erDiagram
 
 ### 5.1 内存态与持久态
 
-运行中引擎内部保存完整状态（含 `failureSeen`、`summary`、最新 800 行日志，见 [`lib/host/engine.js:1402`](../../lib/host/engine.js#L1402)）。运行结束后 `recordRun()` 调用 `compactRun()`（[`lib/host/store.js:284`](../../lib/host/store.js#L284)）写入文件：
+运行中引擎内部保存完整状态（含 `failureSeen`、`summary`、最新 800 行日志，见 [`lib/host/engine.js:1514`](../../lib/host/engine.js#L1514)）。运行结束后 `recordRun()` 调用 `compactRun()`（[`lib/host/store.js:284`](../../lib/host/store.js#L284)）写入文件：
 
 | 字段 | 持久化 | 说明 |
 | --- | --- | --- |
@@ -356,15 +356,15 @@ erDiagram
 | `trigger` | 是 | `null` 或 `{ kind: 'timer', nodeId, nodeTitle, scheduledAt, mode }`：本次运行是否由入口定时节点自动触发、由哪个节点与计划时间触发（[`lib/host/store.js`](../../lib/host/store.js) 的 `compactTrigger`） |
 | `status` | 是 | 运行终态；节点 `status` 可能是 `not-run` 或提前终止造成的 `skipped` |
 | `stopMode` | 是 | `null` / `detach` / `cancel-tasks` |
-| `terminated`、`terminatedBy`、`terminatedReason`、`terminatedAt` | 是 | 是否由判断/终止节点提前结束、由哪个节点触发、原因与时间（[`lib/host/store.js:316`](../../lib/host/store.js#L316)） |
-| `error` | 是 | 截断 2000 字；成功提前结束时为 `null` |
-| `nodes` | 是 | 每个节点保留 `id/title/type/status/sessionId/decision/startedAt/endedAt/error/output`；`not-run` 节点的 `endedAt` 为 `null`、无 `sessionId`；`decision` 仅判断节点有值；`error` 截断 2000 字，`output` 截断 4000 字 |
-| `log` | 是 | 只保留最近 400 行 |
+| `terminated`、`terminatedBy`、`terminatedReason`、`terminatedAt` | 是 | 是否由判断/终止节点提前结束、由哪个节点触发、原因与时间（[`lib/host/store.js:316`](../../lib/host/store.js#L316)）；`terminatedReasonEn` 是原因的英文副本 |
+| `error` | 是 | 截断 2000 字；成功提前结束时为 `null`；`errorEn` 是英文副本 |
+| `nodes` | 是 | 每个节点保留 `id/title/type/status/sessionId/decision/startedAt/endedAt/error/errorEn/output`；`not-run` 节点的 `endedAt` 为 `null`、无 `sessionId`；`decision` 仅判断节点有值；`error` / `errorEn` 截断 2000 字，`output` 截断 4000 字 |
+| `log` | 是 | 只保留最近 400 行；每行 `{ time, level, message, messageEn, nodeId?, nodeTitle? }` |
 | `terminatedHadFailure`、`terminatedPolicy`、`failureSeen`、`stopRequested`、`active`、节点 `summary`、节点 `waitingForUser`、节点 `timerState` / `waitState` / `actionState` | 否 | 仅内存/接口快照使用（`terminatedHadFailure` 决定提前结束后整体是否仍算失败；`timerState` / `waitState` 供面板显示倒计时与等待进度） |
 
 节点 `waitingForUser` 是「等待用户回复」子状态的负载：会话仍在等待 `ask_user_question` 的回答时为 `{ since, questions }`（`questions` 是问题文本的扁平数组，最多 10 条、每条截断 500 字），回答后或节点以任何方式落定时清回 `null`。它只在运行中的 `publicRun()` 快照里出现，`compactRun()` 不持久化它——历史记录里等待状态没有意义，等待片段只留在运行日志（「等待用户回复」/「的用户已回复，继续执行」两行）。
 
-此外面板通过 `GET /api/run` 拿到的是 `publicRun()` 视图：补 `active = status === 'running'`，日志截最近 800 行（[`lib/host/engine.js:596`](../../lib/host/engine.js#L596)）。运行快照合并时只返回最近 10 条（[`lib/host/engine.js:754`](../../lib/host/engine.js#L754)）。
+此外面板通过 `GET /api/run` 拿到的是 `publicRun()` 视图：补 `active = status === 'running'`，日志截最近 800 行（[`lib/host/engine.js:652`](../../lib/host/engine.js#L652)）。运行快照合并时只返回最近 10 条（[`lib/host/engine.js:813`](../../lib/host/engine.js#L813)）。
 
 ### 5.2 运行示例
 
@@ -379,10 +379,12 @@ erDiagram
   "terminated": false,
   "terminatedBy": null,
   "terminatedReason": null,
+  "terminatedReasonEn": null,
   "terminatedAt": null,
   "startedAt": 1760000001000,
   "endedAt": 1760000009000,
   "error": null,
+  "errorEn": null,
   "nodes": {
     "node-a": {
       "id": "node-a",
@@ -393,6 +395,7 @@ erDiagram
       "startedAt": 1760000001000,
       "endedAt": 1760000008000,
       "error": null,
+      "errorEn": null,
       "output": "报告要点如下……"
     },
     "gw-1": {
@@ -404,12 +407,25 @@ erDiagram
       "startedAt": null,
       "endedAt": 1760000009000,
       "error": null,
+      "errorEn": null,
       "output": null
     }
   },
   "log": [
-    { "time": 1760000001000, "level": "info", "message": "工作流「示例工作流」开始执行（2 个节点）" },
-    { "time": 1760000001000, "level": "info", "message": "任务「任务 1」开始执行", "nodeId": "node-a", "nodeTitle": "任务 1" }
+    {
+      "time": 1760000001000,
+      "level": "info",
+      "message": "工作流「示例工作流」开始执行（2 个节点）",
+      "messageEn": "Workflow \"示例工作流\" started (2 nodes)"
+    },
+    {
+      "time": 1760000001000,
+      "level": "info",
+      "message": "任务「任务 1」开始执行",
+      "messageEn": "Task \"任务 1\" started",
+      "nodeId": "node-a",
+      "nodeTitle": "任务 1"
+    }
   ]
 }
 ```
@@ -450,6 +466,22 @@ erDiagram
 }
 ```
 
+### 5.3 双语字段
+
+插件自己生成的每一段面向用户的文本都成对存在：`message` / `error` / `note` / `terminatedReason` 这类**中文是规范值**，宿主按中文渲染写入；英文副本以同名 `…En` 字段紧跟其后。面板按当前界面语言选择读取哪一个，缺失英文副本时回退中文。
+
+| 中文（规范） | 英文副本 | 写入方 | 说明 |
+| --- | --- | --- | --- |
+| `runs[].log[].message` | `messageEn` | `WorkflowEngine.log()` | 日志条目始终成对写入；参数（节点类型、定时描述、动作描述、错误）也会按语言各自渲染 |
+| `runs[].nodes[].error` | `errorEn` | `finishNode()` | 静态原因成对写入；模型/宿主抛出的动态错误两边同文 |
+| `runs[].error` | `errorEn` | `schedule()` / `abortRun()` | 运行终态摘要 |
+| `runs[].terminatedReason` | `terminatedReasonEn` | `terminateRun()` | 判断/终止节点给出的原因；工作流定义里的 `control.reason` 是用户数据，两边同文 |
+| `waitState.targets[].note` | `noteEn` | `evaluateWaitTargets()` | 只在运行中的内存快照里出现，`compactRun()` 不持久化 `waitState` |
+
+英文文本由 [`lib/host/text.js`](../../lib/host/text.js) 生成：`b(zh, en)` 构造文本对，`textPair(text, params)` 同时渲染两种语言，`bilingualError(text, params)` 产出带 `messageEn` 的 `Error`，`errorText(error)` 把任意异常规整成文本对。参数值本身也可以是文本对（例如节点类型 `b('任务', 'Task')`），渲染时按同一语言解析。
+
+API 错误响应同样是 `{ ok: false, error: { code, message, messageEn? } }`：`message` 保持中文，`messageEn` 只在有英文译文时出现。选项目录（`GET /api/state` 的 `catalogs`）在宿主未提供显示名时回退到内置名称，并附带 `nameEn`。
+
 ## 6. 输入清洗
 
 客户端提交的任何内容都视为不可信。`sanitizeWorkflow(input, previous)`（[`lib/host/store.js:273`](../../lib/host/store.js#L273)）是所有写入路径的统一入口：
@@ -457,7 +489,7 @@ erDiagram
 - `POST /api/save` → `store.save(body.workflow)`；
 - `POST /api/create` → 构造空工作流后 `store.save(...)`；
 - `POST /api/run` 带 `workflow` 覆盖 → `engine.start()` 内 `store.save(workflowOverride)`；
-- 进程启动加载文件 → 对每条 raw workflow 再跑一遍清洗（[`lib/host/store.js:375`](../../lib/host/store.js#L375)）。
+- 进程启动加载文件 → 对每条 raw workflow 再跑一遍清洗（[`lib/host/store.js:378`](../../lib/host/store.js#L378)）。
 
 因此**手工改坏 JSON 通常不会让插件崩溃**：未知节点类型归一为 `task`、越界坐标被 clamp、坏边被丢弃、重复 ID 被重生成、缺失名称被补默认值、控制字段被归一为合法取值。`settings` 也一样：`defaultWorkspaceId` 只保留非空字符串，`workspaceColors` 只保留「非空工作区 ID → 合法十六进制颜色」的键值对，最多 40 项，非法项直接丢弃。
 
@@ -472,7 +504,7 @@ erDiagram
 | 运行记录 | 20 | [`lib/host/store.js:26`](../../lib/host/store.js#L26) | 保存时删最旧的；加载时 `slice(-20)` |
 | 工作区自定义颜色 | 40 | [`lib/host/store.js:27`](../../lib/host/store.js#L27) | 超出项被丢弃 |
 | 单节点终止原因 | 500 字 | [`lib/host/store.js:28`](../../lib/host/store.js#L28) | 截断 |
-| 持久化日志 | 400 行 | [`lib/host/store.js:348`](../../lib/host/store.js#L348) | `slice(-400)` |
+| 持久化日志 | 400 行 | [`lib/host/store.js:351`](../../lib/host/store.js#L351) | `slice(-400)` |
 | 动作关机提示 / 日志文字 | 200 / 500 字 | [`lib/host/store.js`](../../lib/host/store.js) | 截断 |
 | 动作网址 / 路径 / 命令 | 2000 字 | [`lib/host/store.js`](../../lib/host/store.js) | 截断 |
 | 动作 HTTP 请求体 | 10 000 字 | [`lib/host/store.js`](../../lib/host/store.js) | 截断 |
@@ -481,15 +513,15 @@ erDiagram
 | 单个等待目标标题 | 120 字 | [`lib/host/store.js`](../../lib/host/store.js) | 截断 |
 | 定时一次性时间上界 | 2100-01-01 | [`lib/host/store.js`](../../lib/host/store.js) | clamp |
 | 定时重复间隔 | 1–10080 分钟 | [`lib/host/store.js`](../../lib/host/store.js) | clamp |
-| 请求体 | 2 MB | [`lib/host/routes.js:21`](../../lib/host/routes.js#L21) | 直接拒绝，返回 400 |
-| 内存日志 | 800 行 | [`lib/host/engine.js:75`](../../lib/host/engine.js#L75) | 追加后裁剪 |
-| 接口返回的运行 | 10 条 | [`lib/host/engine.js:754`](../../lib/host/engine.js#L754) | `slice(-10)` |
+| 请求体 | 2 MB | [`lib/host/routes.js:29`](../../lib/host/routes.js#L29) | 直接拒绝，返回 400 |
+| 内存日志 | 800 行 | [`lib/host/engine.js:76`](../../lib/host/engine.js#L76) | 追加后裁剪 |
+| 接口返回的运行 | 10 条 | [`lib/host/engine.js:813`](../../lib/host/engine.js#L813) | `slice(-10)` |
 | 单个错误/输出文本 | 2000 / 4000 字 | [`lib/host/store.js:316`](../../lib/host/store.js#L316) | 截断 |
-| 请求体 | 2 MB | [`lib/host/routes.js:21`](../../lib/host/routes.js#L21) | 直接拒绝，返回 400 |
+| 请求体 | 2 MB | [`lib/host/routes.js:29`](../../lib/host/routes.js#L29) | 直接拒绝，返回 400 |
 
 ## 8. 原子写与并发
 
-`persist()`（[`lib/host/store.js:475`](../../lib/host/store.js#L475)）的写入模型：
+`persist()`（[`lib/host/store.js:478`](../../lib/host/store.js#L478)）的写入模型：
 
 1. 调用时立刻 `JSON.stringify(this.state, null, 2)` 生成快照字符串；
 2. 挂到 `writeChain`（一条串行 Promise 链）末尾，保证同一进程内写入顺序；
@@ -512,14 +544,14 @@ flowchart LR
 
 注意两点：
 
-- 读取方拿到的都是 `cloneJson` 深拷贝（[`lib/host/store.js:412`](../../lib/host/store.js#L412)），修改返回值不会污染内存状态。
+- 读取方拿到的都是 `cloneJson` 深拷贝（[`lib/host/store.js:415`](../../lib/host/store.js#L415)），修改返回值不会污染内存状态。
 - 没有跨进程文件锁：两个 DSH 实例共享同一个 `DSH_HOME` 时是**最后写入者胜**。
 
 另外，`WorkflowStore` 有一个**仅内存**的 `revision` 计数器：`save()` 与 `remove()` 各加一，`load()` 后从 0 开始，不写进状态文件。执行引擎用它做活图探测——运行中的每个调度边界只比较这个整数，变了才回读并深拷贝定义（[执行引擎 §1.1](execution-engine.md#11-运行中修改活图live-graph)）。`setActive()` 与 `recordRun()` 不影响它，因为它们不改变工作流定义。
 
 ## 9. 损坏文件处理
 
-`load()` 的异常分支（[`lib/host/store.js:375`](../../lib/host/store.js#L375)）：
+`load()` 的异常分支（[`lib/host/store.js:378`](../../lib/host/store.js#L378)）：
 
 | 情况 | 行为 |
 | --- | --- |
@@ -534,7 +566,7 @@ flowchart LR
 
 | 数据 | 面板读取方式 |
 | --- | --- |
-| 工作流列表、当前工作流、选项目录 | `GET /api/state` 一次性返回（[`lib/host/routes.js:52`](../../lib/host/routes.js#L52)） |
+| 工作流列表、当前工作流、选项目录 | `GET /api/state` 一次性返回（[`lib/host/routes.js:60`](../../lib/host/routes.js#L60)） |
 | 运行状态与日志 | 每 1000 ms `GET /api/run`（[数据流见架构](architecture.md#5-数据与控制流)） |
 | 保存 | 画布编辑后 600 ms 防抖 `POST /api/save` |
 | 新建/删除/切换 | `POST /api/create`、`/api/delete`、`/api/active` |

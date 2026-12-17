@@ -39,6 +39,7 @@ Every task session in DSH does one thing. Chaining several steps, fanning out in
 - **Seven node types**: task, parallel gateway, judge, terminate, timer, action and wait-for-tasks.
 - **Schedules and wrap-up**: timer nodes start the workflow at a set time or on a recurring interval; action nodes can shut down, open a URL or run a command (dry run by default — log only).
 - **Visible progress**: the message panel streams INFO / WARN / ERROR per node with session IDs and durations; the canvas and the last 20 runs are saved automatically.
+- **Bilingual**: the panel copy and the run log follow Settings → General → Language and switch between Simplified Chinese and English without a reload; host log lines, validation and error messages carry both languages too.
 
 ## Quick start
 
@@ -89,6 +90,7 @@ Installation failed, or you prefer the discovery page / a local directory: see [
 | 💾 Autosave and persistence | Canvas changes are saved to `$DSH_HOME/workflow-orchestrator/workflows.json` and survive refreshes and restarts; the last 20 runs are kept as well. |
 | 📜 Run log | The bottom message panel streams INFO / WARN / ERROR per node, including session IDs, durations and failure reasons. |
 | ⏹️ Two stop modes | "Stop workflow only" lets in-flight tasks finish; "Stop and cancel tasks" also cancels the running task sessions. |
+| 🌐 Bilingual | The panel copy runs through the DSH Client locale service: switching between 中文 and English under Settings → General → Language applies immediately, with no reload; run logs, node errors and termination reasons keep both languages and follow the switch even for past runs |
 | 🧪 Testable | `node:test` unit tests cover the engine, store and routes; an isolated `DSH_HOME` + Playwright E2E covers the full path. |
 
 ## Interface preview

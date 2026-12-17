@@ -30,10 +30,12 @@ dsh-plugin/
 │     ├─ store.js           workflows.json 存储、清洗、原子写
 │     ├─ routes.js          /workflow-orchestrator/api/* 路由
 │     ├─ catalogs.js        工作区/模式/权限/模型目录聚合
+│     ├─ text.js            双语文本：文本对、插值、双语错误
 │     └─ util.js            零依赖小工具
 ├─ test/
 │  ├─ engine.test.mjs       调度语义单测（69 个）
 │  ├─ store-routes.test.mjs 存储/清洗/路由/准入单测（12 个）
+│  ├─ i18n.test.mjs         双语文本、日志与面板翻译表完整性单测（13 个）
 │  └─ release.test.mjs      CHANGELOG 归档与发布门禁单测（8 个）
 ├─ tools/
 │  ├─ e2e-full.cjs          隔离 DSH_HOME 的全链路 E2E
@@ -64,7 +66,7 @@ dsh-plugin/
 
 | 命令 | 实际执行 | 用途 |
 | --- | --- | --- |
-| `npm test` | `node --test test/engine.test.mjs test/store-routes.test.mjs test/release.test.mjs` | 单测全绿是提交前提（[`package.json:23`](../../package.json#L23)） |
+| `npm test` | `node --test test/engine.test.mjs test/store-routes.test.mjs test/i18n.test.mjs test/release.test.mjs` | 单测全绿是提交前提（[`package.json:23`](../../package.json#L23)） |
 | `npm run test:watch` | 同上加 `--watch` | 改引擎时边写边跑（[`package.json:24`](../../package.json#L24)） |
 | `npm run test:e2e` | `node tools/e2e-full.cjs` | 真实 DSH + 浏览器 + 模型的全链路（[`package.json:25`](../../package.json#L25)） |
 | `npm run check` | `node tools/verify-package.mjs && node tools/check-docs.mjs` | 包结构 + 文档自检（[`package.json:26`](../../package.json#L26)） |
@@ -75,7 +77,7 @@ dsh-plugin/
 | `npm run release:notes` | `node tools/release-notes.mjs` | 从 CHANGELOG 生成 GitHub Release 正文（[`package.json:31`](../../package.json#L31)） |
 | `node --test` | Node 内置测试框架直接发现 `test/` | 想跑全部测试文件时可用 |
 
-> `npm test` 的脚本里写死了三个测试文件。新增测试文件后，必须同步修改 [`package.json:23`](../../package.json#L23) 的 `scripts.test`，否则 CI 与本地都不会执行到它。
+> `npm test` 的脚本里写死了四个测试文件。新增测试文件后，必须同步修改 [`package.json:23`](../../package.json#L23) 的 `scripts.test`，否则 CI 与本地都不会执行到它。
 
 E2E 的细节（隔离环境、断言、截图采集）见 [测试](testing.md)。`npm run check` 的检查项见 [打包与发布](packaging-and-release.md)。
 
@@ -143,7 +145,7 @@ flowchart LR
 | 权限/模型没生效 | 运行日志里的 `warn` | 权限预设或模型选择失败，插件已降级沿用默认值 |
 | E2E 起不来 | 端口占用、Chrome 路径、`playwright-core` 路径、凭据文件 | 脚本顶部常量是**本机路径**，换机器要改；用 `--port` 换端口 |
 
-日志统一前缀 `workflow-orchestrator:`（[`lib/host/engine.js:1170`](../../lib/host/engine.js#L1170)、[`lib/host/store.js:381`](../../lib/host/store.js#L381)），在 DSH 日志里直接搜这个前缀即可。
+日志统一前缀 `workflow-orchestrator:`（[`lib/host/engine.js:1234`](../../lib/host/engine.js#L1234)、[`lib/host/store.js:384`](../../lib/host/store.js#L384)），在 DSH 日志里直接搜这个前缀即可。
 
 ## 6. 编码约定
 
@@ -151,7 +153,7 @@ flowchart LR
 
 - **ESM**：`"type": "module"`，源码统一 `import` / `export`，没有 CommonJS。
 - 2 空格缩进、单引号、行尾不加分号、LF 换行（`.editorconfig` / `.gitattributes` 已配置）。
-- `lib/` 内注释与 JSDoc 用英文，面向用户的 UI 文案、错误信息用简体中文；不要混用风格。
+- `lib/` 内注释与 JSDoc 用英文；面向用户的文案一律提供中文与英文两版（见 6.5），中文是源码里的原文，英文是它的译文；不要只写一种语言。
 - 文件头用块注释说明「这个模块为什么存在」，函数用单行 JSDoc 说明契约（现有代码风格可参考 [`lib/host/engine.js:1`](../../lib/host/engine.js#L1)）。
 
 ### 6.2 运行时零依赖
@@ -164,13 +166,32 @@ flowchart LR
 ### 6.3 输入与安全
 
 - 所有来自客户端的字段都要在 `sanitizeWorkflow` / `sanitizeTask` / `sanitizeEdges` 里清洗并 clamp（[`lib/host/store.js:256`](../../lib/host/store.js#L256)）。
-- 新增路由必须：限制方法、复用 2 MB 请求体上限、先过 `connection.requestRejection`，并保持 `{ ok, value }` / `{ ok, error }` 信封（[`lib/host/routes.js:73`](../../lib/host/routes.js#L73)）。
+- 新增路由必须：限制方法、复用 2 MB 请求体上限、由宿主准入栅栏保护（路由以 `auth: 'required'` 注册，不要放宽），并保持 `{ ok, value }` / `{ ok, error }` 信封（[`lib/host/routes.js:81`](../../lib/host/routes.js#L81)）。
 - 不要放宽或绕过准入栅栏；不要把 API 挂到其他前缀。
 - 日志用 `ctx.logger?.info/warn`；运行日志用 `engine.log()`，不要直接 `console.log`。
 
 ### 6.4 无构建步骤
 
 源码就是发布物：`main` 指向 [`lib/index.js`](../../lib/index.js)，`exports` 指向源文件，`files` 白名单直接收录 `lib/`。新增文件时同步 `exports`（如需要）和 `files`，否则发布包会缺文件。
+
+### 6.5 国际化（中英双语）
+
+两类文本分开维护，规则不同：
+
+**浏览器半区（`lib/client.js`）**
+
+- 界面文案写成 `t('中文原文')`，含插值时写成 `t('共 {count} 个节点', { count })`；**不要**在组件里保留裸中文字面量。
+- 每条 `t()` 的中文原文都要在文件顶部的 `EN_TEXT`（`/* i18n:en:start */` 与 `/* i18n:en:end */` 之间）里有一条英文，键与原文**逐字一致**；这个块必须是合法 JSON（双引号、无注释、无尾逗号）。
+- 常量表（状态标签、选项表等）保留中文原值，在渲染处翻译：`t(NODE_STATUS_LABEL[status])`。这些表用 `/* i18n:source:start */` … `/* i18n:source:end */` 标出来，测试会检查表里每个中文值都有英文条目。
+- 宿主提供的文本用 `pickText(record, 'field')` 读取：英文界面优先取 `fieldEn`，缺失时回退中文。
+- 语言切换靠 `apply()` 里 `ctx.locale.register(I18N_NS, 'zh' | 'en', …)`，并在面板根组件订阅 `ctx.locale` 触发重渲染；`inject` 必须包含 `locale`。`test/i18n.test.mjs` 会校验翻译表完整性、`t()` 键覆盖与「表外无中文」。
+
+**宿主半区（`lib/host/`）**
+
+- 用户可见文本用 [`lib/host/text.js`](../../lib/host/text.js) 的 `b(zh, en)` 成对书写，运行日志用 `this.log(run, level, text, params, nodeId, nodeTitle)`，它会同时写入 `message`（中文）与 `messageEn`；参数本身也可以是文本对，渲染时按语言取值。
+- 抛给 API 的用户错误用 `bilingualError(b(...))`，路由统一经 `errorPayload()` 输出 `messageEn`；节点/运行状态里的错误用 `{ error: b(...) }`，`finishNode()` 会拆成 `error` / `errorEn`。
+- 存储层只认中文规范字段，`compactRun()` 负责把 `…En` 副本一起持久化。
+- 机器值（`type`、`status`、`mode`、API 字段名、请求体取值）**不要**翻译；模型输入（上游上下文标题、判定输出要求）保持中文，它们不进界面。
 
 ## 7. 提交规范
 

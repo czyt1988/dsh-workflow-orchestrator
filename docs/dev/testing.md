@@ -8,6 +8,7 @@
 | --- | --- | --- | --- | --- |
 | 引擎单元测试 | [`test/engine.test.mjs`](../../test/engine.test.mjs) | 69 个用例 | 否（用假执行器 / 假动作执行器 / 注入时钟） | 秒级 |
 | 存储/路由集成测试 | [`test/store-routes.test.mjs`](../../test/store-routes.test.mjs) | 12 个用例 | 否（临时目录 + 假 req/res） | 秒级 |
+| 双语文本测试 | [`test/i18n.test.mjs`](../../test/i18n.test.mjs) | 13 个用例 | 否（纯函数 + 源码扫描） | 毫秒级 |
 | 发布工具单元测试 | [`test/release.test.mjs`](../../test/release.test.mjs) | 8 个用例 | 否（纯函数） | 毫秒级 |
 | 全链路 E2E | [`tools/e2e-full.cjs`](../../tools/e2e-full.cjs) | 79 条断言（已把节点面板断言从 4 张改为 7 张，本次未复跑） | 是（隔离 `DSH_HOME` + 真实模型） | 分钟级 |
 
@@ -17,10 +18,12 @@ flowchart TB
   B["集成测试 · 12 个用例 · 存储往返 + 路由 + 准入 + 新节点清洗 + 修订号"]
   C["单元测试 · 69 个用例 · DAG 调度、完成判定、定时/动作/等待节点、活图修改"]
   D["发布工具 · 8 个用例 · CHANGELOG 归档与发布门禁"]
+  I["双语文本 · 13 个用例 · 文本对 / 日志 messageEn / 面板翻译表与模块加载"]
   A --> B --> C
   C -.-> E["npm test · 每次提交"]
   B -.-> E
   D -.-> E
+  I -.-> E
   A -.-> F["npm run test:e2e · 发布前 / 改真实会话行为时"]
 ```
 
@@ -31,10 +34,10 @@ flowchart TB
 ```powershell
 npm test
 # 等价于
-node --test test/engine.test.mjs test/store-routes.test.mjs test/release.test.mjs
+node --test test/engine.test.mjs test/store-routes.test.mjs test/i18n.test.mjs test/release.test.mjs
 ```
 
-引擎单测不启动 DSH：`WorkflowEngine` 构造函数接受 `options.executeTask` 作为测试接缝（[`lib/host/engine.js:705`](../../lib/host/engine.js#L705)），测试用 `createHarness()` 注入假执行器（[`test/engine.test.mjs:40`](../../test/engine.test.mjs#L40)）。假执行器返回 `{ sessionId, output }`，用 `deferred()` 控制完成时机，从而精确断言「谁先启动、谁在等谁」。完成判定另有 `createTurnHarness()`（[`test/engine.test.mjs:711`](../../test/engine.test.mjs#L711)），用假 `sessions` / `agents` / 可选 `subagents` 服务直接驱动 `waitForTurn()`。新增节点使用 `createControlHarness()`（`executeAction` / 假 `sessions` / 假 `agents` / `waitPollMs`）与 `createScheduleHarness()`（`now` 注入时钟 + 手动 `tickSchedules()`）；活图修改用 `createLiveHarness()`（可变定义 + 自增 `store.revision`，`edit()` 模拟运行中的保存，`liveGraphRefreshMs: 0` 可关掉轮询以便只验证调度边界），真实动作执行器在测试中**从不被调用**，不会真的关机。
+引擎单测不启动 DSH：`WorkflowEngine` 构造函数接受 `options.executeTask` 作为测试接缝（[`lib/host/engine.js:764`](../../lib/host/engine.js#L764)），测试用 `createHarness()` 注入假执行器（[`test/engine.test.mjs:40`](../../test/engine.test.mjs#L40)）。假执行器返回 `{ sessionId, output }`，用 `deferred()` 控制完成时机，从而精确断言「谁先启动、谁在等谁」。完成判定另有 `createTurnHarness()`（[`test/engine.test.mjs:711`](../../test/engine.test.mjs#L711)），用假 `sessions` / `agents` / 可选 `subagents` 服务直接驱动 `waitForTurn()`。新增节点使用 `createControlHarness()`（`executeAction` / 假 `sessions` / 假 `agents` / `waitPollMs`）与 `createScheduleHarness()`（`now` 注入时钟 + 手动 `tickSchedules()`）；活图修改用 `createLiveHarness()`（可变定义 + 自增 `store.revision`，`edit()` 模拟运行中的保存，`liveGraphRefreshMs: 0` 可关掉轮询以便只验证调度边界），真实动作执行器在测试中**从不被调用**，不会真的关机。
 
 | 用例 | 覆盖语义 | 位置 |
 | --- | --- | --- |
@@ -257,6 +260,15 @@ flowchart LR
 4. 涉及新格式时先改 [`tools/lib/changelog.mjs`](../../tools/lib/changelog.mjs)，再补用例；
 5. 新增带版本号的文档时，同步 [`tools/release-prepare.mjs`](../../tools/release-prepare.mjs) 的 `VERSION_RULES`，否则 `release:prepare` 会因为匹配不到而失败（这是刻意的：宁可停下，也不要留下过期的版本号）。
 
+### 4.5 加双语用例
+
+[`test/i18n.test.mjs`](../../test/i18n.test.mjs) 有两部分，改文案时按需补：
+
+1. **宿主文本**：直接用 `b()` / `renderText()` / `textPair()` 断言两种语言；新增日志时用一个最小 harness 跑完一次运行，断言每条 `run.log` 都有非空 `messageEn`、且英文里没有中文残留（用户数据除外）；
+2. **面板翻译表**：测试会从 [`lib/client.js`](../../lib/client.js) 抽出 `/* i18n:en:start */` 与 `/* i18n:en:end */` 之间的 JSON，检查它是合法 JSON、每条 `t('…')` 都有对应英文、占位符集合一致、没有未被使用的条目，并扫描 `/* i18n:source:start */` 标记的常量表之外是否还残留中文字面量；
+3. **模块加载**：同一个文件还会用假的 `window.__ModuleLoader__` / `document` / React 执行一次浏览器半区，确认插件注册、`inject` 与 `apply()` 都能跑通，按语言各注册一份词典且中文词典是原文的恒等映射；
+4. 故意漏翻一条文案跑一次 `npm test`，确认失败信息能直接指出缺失的键，再补上英文。
+
 ## 5. 采集文档截图
 
 文档截图来自真实 E2E 运行（或真实手工操作），**不要用设计稿或拼接图冒充实现**。
@@ -282,7 +294,7 @@ flowchart LR
 | `workspace-colors.png` | `23-workspace-colors.png` | 跨工作区提示条、卡片工作区行与分色、属性区配色设置 |
 | `run-from-node.png` | `24-run-from-node.png` | 从节点开始执行后的未执行节点、执行范围与启动日志 |
 
-3. 保持 1500×950 的界面比例与中文文案；截图里不要出现真实会话内容、个人路径或凭据；
+3. 保持 1500×950 的界面比例与中文文案（换成英文界面时保持英文文案，同一批截图不要混语言）；截图里不要出现真实会话内容、个人路径或凭据；
 4. `npm run check` 会校验截图目录至少 8 张 PNG（[`tools/verify-package.mjs:239`](../../tools/verify-package.mjs#L239)），并检查 `docs/` 下的必备文件；其中的 `npm run check:docs` 还会校验所有文档的相对链接、图片、Mermaid 块与敏感内容（[`tools/check-docs.mjs:80`](../../tools/check-docs.mjs#L80)）；
 5. 用户文档引用截图时使用标准 Markdown 图片语法：路径指向 `../assets/images/` 下的 PNG，alt 用中文，下一行写 `*图 N：一句话说明。*`。
 

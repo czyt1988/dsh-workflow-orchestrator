@@ -74,9 +74,10 @@ C:\Users\<你的用户名>\.dsh\workflow-orchestrator\workflows.json
       "terminated": false,
       "terminatedBy": null,
       "terminatedReason": null,
+      "terminatedReasonEn": null,
       "terminatedAt": null,
       "nodes": { "node-zw50hi3a": { "status": "completed", "sessionId": "session-…" } },
-      "log": [{ "time": 1793940641216, "level": "info", "message": "…" }]
+      "log": [{ "time": 1793940641216, "level": "info", "message": "…", "messageEn": "…" }]
     }
   ]
 }
@@ -84,6 +85,7 @@ C:\Users\<你的用户名>\.dsh\workflow-orchestrator\workflows.json
 
 - `activeWorkflowId` 记住面板上次显示的工作流。
 - 运行记录（`runs`）在运行结束时写入；`nodes` 里保留每个节点的状态、会话 ID、错误和输出片段。
+- **双语字段**：插件自己生成的文本都有英文副本——日志条目 `messageEn`、节点错误 `errorEn`、运行错误 `errorEn`、终止原因 `terminatedReasonEn`、运行中等待目标的 `noteEn`。`message` / `error` 等中文值仍是规范字段；英文副本为 `null` 时英文界面回退显示中文。
 - `settings.workspaceColors` 保存你在「节点工作区配色」里改过的颜色（键是工作区 ID，值是 `#rrggbb`）；没改过的工作区不会出现在这里，默认颜色由面板按固定调色板计算。最多保存 40 项。
 - `runs[].startNodeId` 为 `null` 表示全量执行，非空字符串表示这次是「从此节点开始执行」，值是起始节点 ID；此时 `nodes` 里不在执行范围的节点状态是 `not-run`（界面上显示「未执行」）。
 - `runs[].terminated` 为 `true` 表示这次运行由判断节点或终止节点提前结束；`terminatedBy` / `terminatedReason` / `terminatedAt` 记录触发节点、原因与时间，判断节点的节点状态里还会有 `decision`（`CONTINUE` / `STOP`）。
@@ -388,6 +390,14 @@ npm view dsh-workflow-orchestrator version dsh --json
 
 输出里带 `dsh.bundle.patch` 才能作为插件安装；只有 `version` 而没有 `dsh` 字段，说明这个源上仍是占位版本。
 
+### 25. 支持哪些语言？切换语言后历史的运行日志会变吗？
+
+插件提供**简体中文**与 **English** 两套文案，跟随 DSH 的「设置 → 通用 → 语言」：切换后面板、运行日志、节点错误与终止原因都会立即改用它显示，不需要刷新页面。选择其它语言（日文、法文、德文等）时回退到英文。
+
+会变。运行记录里同时保存了中文与英文两套文本（`message` / `messageEn`、`error` / `errorEn`、`terminatedReason` / `terminatedReasonEn`），所以切换语言后**历史运行**也会按当前语言重新显示；只有模型自己产生的内容（任务输出、模型报错原文）保持原样。没有英文副本的旧记录会回退显示中文。
+
+由模型接收的提示词内容（上游任务上下文标题、判断节点的判定输出要求）保持中文，它们不属于界面文案。
+
 ## 已知限制
 
 - 并行网关只有汇合与扇出；判断节点只能「继续 / 全局终止」，不能按判定结果走不同分支（没有条件分支、排他网关）。
@@ -406,7 +416,7 @@ npm view dsh-workflow-orchestrator version dsh --json
 - 画布没有撤销/重做，也没有复制粘贴；节点删除立即自动保存。
 - 同一个工作流同一时间只能运行一次；多个窗口同时编辑同一工作流时不会实时同步，后保存者覆盖。
 - 数据仅保存在本机 `$DSH_HOME` 的单个 JSON 文件里，不支持多机共享或云同步；迁移时需注意工作区 ID 不一致的问题。
-- 界面与文档对应版本 **0.4.0**，后续版本可能调整字段、上限与文案。
+- 界面与文档对应版本 **0.5.0**，后续版本可能调整字段、上限与文案。
 
 ## 下一步
 
