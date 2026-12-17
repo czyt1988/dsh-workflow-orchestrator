@@ -553,6 +553,55 @@ test('routes expose the periodic summary and wait candidates', async () => {
   })
 })
 
+test('routes rely on the host route auth policy when requestRejection is gone', async () => {
+  await withTempDir(async (dir) => {
+    const store = new WorkflowStore(fakeCtx(dir))
+    await store.ready()
+    // DSH 0.2.2-rc.3+ removed `connection.requestRejection`; the web server applies
+    // the registration's `auth` policy and passes the admitted Peer instead.
+    const connection = {}
+    const catalogs = { async get() { throw new Error('catalog unavailable') } }
+    const engine = { snapshot: () => ({ running: [], runs: [] }) }
+    const handler = createRouteHandler({ store, engine, catalogs, connection })
+    const peer = { id: 'peer-1', principal: { kind: 'owner' } }
+
+    const call = async (method, path, body, admitted) => {
+      const res = fakeRes()
+      await handler(fakeReq(method, `/workflow-orchestrator${path}`, body), res, admitted)
+      return { status: res.result.status, payload: res.result.body === '' ? undefined : JSON.parse(res.result.body) }
+    }
+
+    const health = await call('GET', '/api/health', undefined, peer)
+    assert.equal(health.status, 200)
+    assert.equal(health.payload.ok, true)
+
+    const state = await call('GET', '/api/state', undefined, peer)
+    assert.equal(state.status, 200)
+    assert.deepEqual(state.payload.value.catalogs.workspaces, [])
+
+    // A host that still exposes the probe keeps rejecting before the handler runs.
+    const legacy = createRouteHandler({
+      store,
+      engine,
+      catalogs: { async get() { throw new Error('catalog unavailable') } },
+      connection: { requestRejection: () => ({ status: 401 }) },
+    })
+    const rejectedRes = fakeRes()
+    await legacy(fakeReq('GET', '/workflow-orchestrator/api/health'), rejectedRes)
+    assert.equal(rejectedRes.result.status, 403)
+
+    const throwing = createRouteHandler({
+      store,
+      engine,
+      catalogs: { async get() { throw new Error('catalog unavailable') } },
+      connection: { requestRejection: () => { throw new Error('denied') } },
+    })
+    const throwingRes = fakeRes()
+    await throwing(fakeReq('GET', '/workflow-orchestrator/api/health'), throwingRes)
+    assert.equal(throwingRes.result.status, 403)
+  })
+})
+
 test('the definition revision moves only when a workflow definition changes', async () => {
   await withTempDir(async (dir) => {
     const store = new WorkflowStore(fakeCtx(dir))

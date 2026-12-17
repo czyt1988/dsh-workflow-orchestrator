@@ -21,10 +21,12 @@
 ```
 
 ```json
-{ "ok": false, "error": { "code": "workflow-error", "message": "工作流不存在" } }
+{ "ok": false, "error": { "code": "workflow-error", "message": "工作流不存在", "messageEn": "The workflow does not exist" } }
 ```
 
-固定响应头（[`lib/host/routes.js:24`](../../lib/host/routes.js#L24)）：
+`message` 始终是中文规范值；插件自己生成的消息还会带一个 `messageEn` 英文副本（[`lib/host/text.js`](../../lib/host/text.js) 的 `bilingualError()` + `errorPayload()`），面板按当前界面语言二选一。来自宿主的动态报错（模型、文件系统等）没有 `messageEn`，面板回退显示 `message`。
+
+固定响应头（[`lib/host/routes.js:32`](../../lib/host/routes.js#L32)）：
 
 | 头 | 值 |
 | --- | --- |
@@ -32,27 +34,30 @@
 | `cache-control` | `no-store` |
 | `content-length` | 响应体字节数 |
 
-面板侧用 `payload?.ok !== true` 判定失败，并把 `error.message` 直接显示成横幅（[`lib/client.js:329`](../../lib/client.js#L329)）。
+面板侧用 `payload?.ok !== true` 判定失败，并把 `error.message` 直接显示成横幅（[`lib/client.js:732`](../../lib/client.js#L732)）。
 
 ### 1.2 准入栅栏
 
-每个请求（包括 404 路径）都会先调用 `connection.requestRejection(req)`（[`lib/host/routes.js:77`](../../lib/host/routes.js#L77)）：
+准入由宿主 `webServer` 负责，插件在注册路由时声明策略（[`lib/index.js:59`](../../lib/index.js#L59)）：
 
-- 返回非 `undefined` → `403 forbidden`，消息固定为 `request rejected by the host connection policy`；
-- 调用本身抛异常 → 同样按拒绝处理。
+- 路由以 `auth: 'required'` 注册，未准入的请求由宿主在处理函数之前拒绝，插件代码看不到它；
+- 已准入请求携带宿主传入的 Peer（处理函数的第三个参数）；带 Peer 时插件不再做二次判定；
+- 只有在宿主仍提供 `connection.requestRejection(req)` 时（DSH 0.2.2-rc.3 之前的旧宿主）才退回旧探针（[`lib/host/routes.js:83`](../../lib/host/routes.js#L83)）：
+  - 返回非 `undefined` → `403 forbidden`，消息固定为 `request rejected by the host connection policy`；
+  - 调用本身抛异常 → 同样按拒绝处理。
 
-插件的路由**不得**绕过这道栅栏，这是 [AGENTS.md 第 4 节](../../AGENTS.md) 的硬性约定。
+插件的路由**不得**把 `auth` 放宽成 `'anonymous'` 或移除准入检查，这是 [AGENTS.md 第 4 节](../../AGENTS.md) 的硬性约定。
 
 ### 1.3 请求体
 
-- 只有 POST 路由读取请求体；上限 `2 * 1024 * 1024` 字节（[`lib/host/routes.js:21`](../../lib/host/routes.js#L21)）。
+- 只有 POST 路由读取请求体；上限 `2 * 1024 * 1024` 字节（[`lib/host/routes.js:29`](../../lib/host/routes.js#L29)）。
 - 超限抛「请求体过大」，最终是 **400 `workflow-error`**，而不是 413。
 - 空请求体按 `{}` 处理；非空但不是合法 JSON 会解析失败，同样是 400。
-- 顶层不是对象（例如 `[]`、`null`）时按 `{}` 处理（[`lib/host/routes.js:48`](../../lib/host/routes.js#L48)）。
+- 顶层不是对象（例如 `[]`、`null`）时按 `{}` 处理（[`lib/host/routes.js:56`](../../lib/host/routes.js#L56)）。
 
 ### 1.4 方法与路径分派
 
-分派顺序（[`lib/host/routes.js:91`](../../lib/host/routes.js#L91)）：
+分派顺序（[`lib/host/routes.js:99`](../../lib/host/routes.js#L99)）：
 
 1. `GET /api/health`、`GET /api/state`、`GET /api/run`、`GET /api/periodic`、`GET /api/tasks` 单独匹配；
 2. 其余命中 `GET_ONLY_ROUTES` 的请求 → **405 `method-error`**；
@@ -84,14 +89,12 @@ sequenceDiagram
   participant P as 编排面板
   participant W as DSH webServer
   participant R as 路由处理器
-  participant C as connection 准入
   participant S as WorkflowStore
   participant E as WorkflowEngine
   participant K as CatalogService
   P->>W: POST /workflow-orchestrator/api/run
-  W->>R: 交给前缀处理器
-  R->>C: requestRejection(req)
-  C-->>R: undefined，放行
+  W->>W: 按 auth: 'required' 准入，取出 Peer
+  W->>R: 交给前缀处理器（req, res, peer）
   R->>R: 读取并解析 2 MB 以内的 JSON
   R->>S: ready()
   R->>E: start(workflowId, workflow, { startNodeId })
@@ -104,7 +107,7 @@ sequenceDiagram
 
 ### 3.1 `GET /api/health`
 
-最小健康检查，返回进程信息（[`lib/host/routes.js:91`](../../lib/host/routes.js#L91)）：
+最小健康检查，返回进程信息（[`lib/host/routes.js:99`](../../lib/host/routes.js#L99)）：
 
 ```json
 { "ok": true, "value": { "pid": 12345, "version": 1 } }
@@ -114,7 +117,7 @@ sequenceDiagram
 
 ### 3.2 `GET /api/state`
 
-面板 bootstrap 的唯一入口（[`lib/host/routes.js:95`](../../lib/host/routes.js#L95)）。`refresh=1` 会强制重建选项目录缓存；不带参数时用 60 秒缓存（[`lib/host/catalogs.js:134`](../../lib/host/catalogs.js#L134)）。
+面板 bootstrap 的唯一入口（[`lib/host/routes.js:103`](../../lib/host/routes.js#L103)）。`refresh=1` 会强制重建选项目录缓存；不带参数时用 60 秒缓存（[`lib/host/catalogs.js:157`](../../lib/host/catalogs.js#L157)）。
 
 ```json
 {
@@ -169,7 +172,7 @@ sequenceDiagram
 }
 ```
 
-`catalogs` 的字段由 [`CatalogService.build()`](../../lib/host/catalogs.js#L144) 聚合：
+`catalogs` 的字段由 [`CatalogService.build()`](../../lib/host/catalogs.js#L167) 聚合：
 
 | 字段 | 来源 | 备注 |
 | --- | --- | --- |
@@ -183,7 +186,7 @@ sequenceDiagram
 
 ### 3.3 `GET /api/run`
 
-轮询接口（[`lib/host/routes.js:100`](../../lib/host/routes.js#L100)）：
+轮询接口（[`lib/host/routes.js:108`](../../lib/host/routes.js#L108)）：
 
 - 不带 `runId`：返回 `engine.snapshotRuns().slice(-1)[0]`，即最近开始的一条运行；
 - 带 `runId`：返回该运行（内存优先，其次持久化历史），找不到时 `run: null`。
@@ -225,7 +228,12 @@ sequenceDiagram
         }
       },
       "log": [
-        { "time": 1760000001000, "level": "info", "message": "工作流「示例工作流」开始执行（1 个节点）" }
+        {
+          "time": 1760000001000,
+          "level": "info",
+          "message": "工作流「示例工作流」开始执行（1 个节点）",
+          "messageEn": "Workflow \"示例工作流\" started (1 nodes)"
+        }
       ]
     },
     "engine": {
@@ -244,11 +252,11 @@ sequenceDiagram
 }
 ```
 
-`run` 是 `publicRun()` 视图：比持久化记录多 `terminatedHadFailure`、`terminatedPolicy`、`failureSeen`、节点 `summary`，日志只保留最近 800 行（[`lib/host/engine.js:596`](../../lib/host/engine.js#L596)）。`run.startNodeId` 为 `null` 表示全量执行，为字符串表示本次从该节点开始执行；此时不在范围内的节点状态为 `not-run`。判断节点在节点状态里带 `decision`（`CONTINUE` / `STOP`）；提前终止的运行带 `terminated / terminatedBy / terminatedReason / terminatedAt`。`engine.runs` 最多 10 条。
+`run` 是 `publicRun()` 视图：比持久化记录多 `terminatedHadFailure`、`terminatedPolicy`、`failureSeen`、节点 `summary`，日志只保留最近 800 行（[`lib/host/engine.js`](../../lib/host/engine.js)）。日志条目与节点/运行错误都带 `messageEn` / `errorEn` 英文副本。`run.startNodeId` 为 `null` 表示全量执行，为字符串表示本次从该节点开始执行；此时不在范围内的节点状态为 `not-run`。判断节点在节点状态里带 `decision`（`CONTINUE` / `STOP`）；提前终止的运行带 `terminated / terminatedBy / terminatedReason / terminatedReasonEn / terminatedAt`。`engine.runs` 最多 10 条。
 
 ### 3.4 `POST /api/create`
 
-新建空白工作流并切换为当前工作流（[`lib/host/routes.js:142`](../../lib/host/routes.js#L142)）。
+新建空白工作流并切换为当前工作流（[`lib/host/routes.js:150`](../../lib/host/routes.js#L150)）。
 
 请求：
 
@@ -282,7 +290,7 @@ sequenceDiagram
 
 ### 3.5 `POST /api/save`
 
-保存（插入或替换）一个工作流定义（[`lib/host/routes.js:159`](../../lib/host/routes.js#L159)）。请求体里的 `workflow` 会完整经过清洗，响应返回**清洗后**的定义：
+保存（插入或替换）一个工作流定义（[`lib/host/routes.js:167`](../../lib/host/routes.js#L167)）。请求体里的 `workflow` 会完整经过清洗，响应返回**清洗后**的定义：
 
 ```json
 { "workflow": { "id": "wf-1a2b3c4d", "name": "示例工作流", "nodes": [], "edges": [] } }
@@ -296,7 +304,7 @@ sequenceDiagram
 
 ### 3.6 `POST /api/delete`
 
-删除工作流及其运行记录（[`lib/host/routes.js:165`](../../lib/host/routes.js#L165)）：
+删除工作流及其运行记录（[`lib/host/routes.js:173`](../../lib/host/routes.js#L173)）：
 
 ```json
 { "workflowId": "wf-1a2b3c4d" }
@@ -312,7 +320,7 @@ sequenceDiagram
 
 ### 3.7 `POST /api/active`
 
-记住面板当前显示的工作流（[`lib/host/routes.js:172`](../../lib/host/routes.js#L172)）：
+记住面板当前显示的工作流（[`lib/host/routes.js:182`](../../lib/host/routes.js#L182)）：
 
 ```json
 { "workflowId": "wf-1a2b3c4d" }
@@ -326,7 +334,7 @@ sequenceDiagram
 
 ### 3.8 `POST /api/run`
 
-启动一次运行（[`lib/host/routes.js:179`](../../lib/host/routes.js#L179)）。两种请求形态：
+启动一次运行（[`lib/host/routes.js:191`](../../lib/host/routes.js#L191)）。两种请求形态：
 
 ```json
 { "workflowId": "wf-1a2b3c4d", "workflow": { "id": "wf-1a2b3c4d", "name": "示例工作流", "nodes": [], "edges": [] } }
@@ -345,8 +353,8 @@ sequenceDiagram
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `workflowId` | string | 已保存工作流的 id；与 `workflow` 至少提供一个 |
-| `workflow` | object | 可选；当前画布覆盖版本，引擎会先保存这份定义再运行（[`lib/host/engine.js:1377`](../../lib/host/engine.js#L1377)） |
-| `startNodeId` | string | 可选；`null` / `undefined` / 空字符串都视为全量执行。非字符串（且非 `null`）→ 400 `workflow-error`「起始节点 ID 无效」（[`lib/host/routes.js:182`](../../lib/host/routes.js#L182)） |
+| `workflow` | object | 可选；当前画布覆盖版本，引擎会先保存这份定义再运行（[`lib/host/engine.js:1481`](../../lib/host/engine.js#L1481)） |
+| `startNodeId` | string | 可选；`null` / `undefined` / 空字符串都视为全量执行。非字符串（且非 `null`）→ 400 `workflow-error`「起始节点 ID 无效」（[`lib/host/routes.js:196`](../../lib/host/routes.js#L196)） |
 
 行为：
 
@@ -361,7 +369,7 @@ sequenceDiagram
 
 ### 3.9 `POST /api/stop`
 
-请求停止（[`lib/host/routes.js:191`](../../lib/host/routes.js#L191)）：
+请求停止（[`lib/host/routes.js:207`](../../lib/host/routes.js#L207)）：
 
 ```json
 { "runId": "run-1a2b3c4d", "cancelTasks": true }
@@ -446,12 +454,12 @@ sequenceDiagram
 
 | HTTP | `error.code` | 触发条件 |
 | --- | --- | --- |
-| 403 | `forbidden` | `connection.requestRejection(req)` 拒绝或抛错 |
+| 403 | `forbidden` | 旧宿主仍提供 `connection.requestRejection(req)` 时被拒绝或抛错（0.3.x 由宿主准入直接拦截，不进入处理函数） |
 | 405 | `method-error` | 已知路径但方法不对（GET-only 被 POST，或 POST 路由被 GET/PUT） |
 | 404 | `not-found` | 未知子路径，消息包含子路径 |
 | 400 | `workflow-error` | 业务异常、参数缺失、请求体超限或非法 JSON |
 
-400 的 `message` 直接来自 `errorMessage(error)`（[`lib/host/util.js:41`](../../lib/host/util.js#L41)），会保留错误码前缀（如 `code: message`）与会话/工作流相关的中文说明。
+400 的 `message` 来自 `errorMessage(error)`（[`lib/host/util.js:41`](../../lib/host/util.js#L41)），会保留错误码前缀（如 `code: message`）与会话/工作流相关的中文说明；插件自己抛出的错误还会带 `messageEn`（由 `bilingualError()` 写入），面板在英文界面下改读它。
 
 ## 5. 安全与边界
 

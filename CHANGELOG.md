@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- **中英双语界面**：面板文案改走 DSH 的 Client locale 服务（`ctx.locale`），在「设置 → 通用 → 语言」里切换到中文或 English 时**无需刷新**即时生效；`inject` 增加 `locale`。新增 `test/i18n.test.mjs` 守护翻译表完整性（每条 `t()` 都有英文、表中不许残留中文、`lib/client.js` 里不许有未包裹的中文文案）。
+- **双语运行日志与错误**：宿主新增 [`lib/host/text.js`](lib/host/text.js)（`b()` 双语文本对、`renderText()` 插值、`bilingualError()`、`errorText()`）。运行日志条目增加 `messageEn`；节点状态增加 `errorEn`；运行记录增加 `errorEn` 与 `terminatedReasonEn`；`waitState` 的等待目标增加 `noteEn`；API 错误响应增加 `messageEn`；选项目录回退名称增加 `nameEn`。中文仍是持久化的规范值，英文只在英文界面下显示，历史运行切换语言后同样跟着变。
+- **文档**：新增「界面语言」说明、FAQ「支持哪些语言」、开发文档的国际化约定与数据模型字段说明。
+
+### Changed
+
+- 插件管理器里的标题与描述仍由 `locale/zh.json`、`locale/en.json` 提供；面板文案改由 [`lib/client.js`](lib/client.js) 内的 `EN_TEXT` 翻译表维护（键为中文原文），新增文案时需同时补英文。
+- 模型输入（上游上下文标题、判断节点的判定输出要求）保持中文，属于提示词内容而非界面文案。
+
+### Fixed
+
+- **兼容 DSH 0.3.x**：`engines.dsh` 由 `>=0.2.2-rc.3 <0.3.0-0` 放宽为 `>=0.2.2-rc.3 <0.4.0-0 || >=0.3.0-0 <0.4.0-0`，插件管理器不再在当前 DSH 0.3.0-rc.3 上报 `incompatible-version`。第二个子句是必要的：按 SemVer 预发布规则，`0.3.0-rc.3` 只能被「major.minor.patch 相同且带预发布后缀」的比较器接受，只把上界改成 `<0.4.0-0` 在默认语义下仍判为不兼容（DSH 自身以 `includePrerelease: true` 求值，所以两种语义下都要能匹配）。
+- **修复准入栅栏在 0.3.x 静默失效**：DSH 0.2.2-rc.3 移除了 `connection.requestRejection`，改为按路由注册时的 `auth` 策略决定准入。旧代码用可选链调用该接口，在新宿主上取不到函数就直接放行，栅栏形同虚设。现在路由显式声明 `auth: 'required'`，由宿主在进入处理函数前拒绝未准入请求并把已准入的 Peer 作为第三个参数传入；只有在宿主仍提供 `requestRejection` 时才退回旧探针。新增 `test/store-routes.test.mjs` 用例覆盖「宿主已准入」「旧宿主拒绝」「旧宿主抛错」三条路径。
+
 ## [0.4.0] - 2026-11-25
 
 ### Added
@@ -90,7 +108,8 @@
 - 首个版本的功能与内部接口仍可能调整；升级前请阅读本文件。
 - 已知限制见 [README.md](README.md) 的「已知限制」一节（只支持并行网关、每个任务节点只执行一次、不支持循环 / 重试 / 定时触发等）。
 
-[Unreleased]: https://github.com/czyt1988/dsh-workflow-orchestrator/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/czyt1988/dsh-workflow-orchestrator/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.5.0
 [0.4.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.4.0
 [0.3.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.3.0
 [0.2.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.2.0
