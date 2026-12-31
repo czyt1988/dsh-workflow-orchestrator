@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
 ### Fixed
 
 - **入口一次性定时节点不再被立即放行**：此前没有输入连线的起始定时节点会在手动执行（或被其它入口定时节点启动的运行）里立即完成，设置 `2027-01-01 00:00` 的一次性定时一运行就流转到下游。现在时间尚未到达的一次性起始节点会进入「等待触发」，到设定时间才放行；周期起始节点的既有手动执行行为保持不变。手动运行里按时触发的一次性时刻会写入运行历史（`consumedOnce`）和内存调度表，在 10 分钟补触发窗口内（含宿主重启后）不会再次自动启动；属性区提示文案同步更新。
@@ -114,7 +116,8 @@
 - 首个版本的功能与内部接口仍可能调整；升级前请阅读本文件。
 - 已知限制见 [README.md](README.md) 的「已知限制」一节（只支持并行网关、每个任务节点只执行一次、不支持循环 / 重试 / 定时触发等）。
 
-[Unreleased]: https://github.com/czyt1988/dsh-workflow-orchestrator/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/czyt1988/dsh-workflow-orchestrator/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.5.1
 [0.5.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.5.0
 [0.4.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.4.0
 [0.3.0]: https://github.com/czyt1988/dsh-workflow-orchestrator/releases/tag/v0.3.0
