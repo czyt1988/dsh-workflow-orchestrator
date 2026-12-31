@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WorkflowStore, sanitizeWorkflow } from '../lib/host/store.js'
 import { createRouteHandler } from '../lib/host/routes.js'
+import { CatalogService } from '../lib/host/catalogs.js'
 
 function fakeCtx(dir) {
   return {
@@ -436,6 +437,12 @@ test('run history keeps the timer trigger metadata', async () => {
         mode: 'daily',
         scheduledAt: 1760000000000,
       },
+      consumedOnce: [
+        { nodeId: 't', scheduledAt: 1760000000000 },
+        { nodeId: 't', scheduledAt: 1760000000000 },
+        { nodeId: '', scheduledAt: 1760000000000 },
+        { nodeId: 'bad', scheduledAt: 'soon' },
+      ],
       startedAt: 1,
       endedAt: 2,
       nodes: { t: { id: 't', title: '每天三点', type: 'timer', status: 'completed' } },
@@ -452,6 +459,7 @@ test('run history keeps the timer trigger metadata', async () => {
       scheduledAt: 1760000000000,
       mode: 'daily',
     })
+    assert.deepEqual(run.consumedOnce, [{ nodeId: 't', scheduledAt: 1760000000000 }])
   })
 })
 
@@ -620,4 +628,80 @@ test('the definition revision moves only when a workflow definition changes', as
     // The counter is in-memory only: a reload starts a fresh run generation.
     assert.equal(new WorkflowStore(fakeCtx(dir)).revision, 0)
   })
+})
+
+test('the option catalog reads the DSH 0.4 workspace and model services', async () => {
+  const ctx = {
+    logger: { info() {}, warn() {} },
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return {
+          list: () => [{ id: 'ws-new', title: '项目', defaultEnvironmentId: 'env-1' }],
+          environments: {
+            mainDirectory(id) {
+              assert.equal(id, 'env-1')
+              return 'C:/project'
+            },
+          },
+        }
+      }
+      if (name === 'agentPresets') return { remoteExportList: async () => ({ presets: [] }) }
+      if (name === 'permissionPresets') return { catalog: () => ({ options: [], defaultPreset: 'read-only' }) }
+      if (name === 'sessionController') {
+        return {
+          async modelCatalog() {
+            throw new Error('modelCatalog was removed from sessionController')
+          },
+        }
+      }
+      if (name === 'modelController') {
+        return {
+          async catalog() {
+            return {
+              default: { provider: 'p', model: 'm' },
+              groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }],
+              failures: [],
+            }
+          },
+        }
+      }
+      return undefined
+    },
+  }
+  const snapshot = await new CatalogService(ctx).get()
+  assert.deepEqual(snapshot.workspaces, [{ id: 'ws-new', title: '项目', path: 'C:/project' }])
+  assert.deepEqual(snapshot.modelProviders[0].models, [
+    { id: 'm', name: 'Model', reasoningEfforts: [], defaultEffort: undefined },
+  ])
+  assert.deepEqual(snapshot.defaults.model, { provider: 'p', model: 'm' })
+  assert.deepEqual(snapshot.problems, [])
+})
+
+test('the option catalog keeps the legacy workspace.path and sessionController.modelCatalog path', async () => {
+  const ctx = {
+    logger: { info() {}, warn() {} },
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return { list: () => [{ id: 'ws-old', title: '旧项目', path: 'D:/old' }] }
+      }
+      if (name === 'agentPresets') return { remoteExportList: async () => ({ presets: [] }) }
+      if (name === 'permissionPresets') return { catalog: () => ({ options: [], defaultPreset: 'read-only' }) }
+      if (name === 'sessionController') {
+        return {
+          async modelCatalog() {
+            return {
+              default: { provider: 'old', model: 'm' },
+              groups: [{ id: 'old', name: 'Old', models: [{ id: 'm', name: 'Model' }] }],
+              failures: [],
+            }
+          },
+        }
+      }
+      return undefined
+    },
+  }
+  const snapshot = await new CatalogService(ctx).get()
+  assert.deepEqual(snapshot.workspaces, [{ id: 'ws-old', title: '旧项目', path: 'D:/old' }])
+  assert.deepEqual(snapshot.defaults.model, { provider: 'old', model: 'm' })
+  assert.deepEqual(snapshot.problems, [])
 })

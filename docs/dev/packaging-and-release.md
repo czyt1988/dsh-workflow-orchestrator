@@ -16,7 +16,7 @@ DSH 插件包的「可加载性」由 [`package.json`](../../package.json) 的 `
 | `main` | `lib/index.js` | 宿主半区入口（[`package.json:6`](../../package.json#L6)） |
 | `exports` | `.`、`./client`、`./locale/*.json`、`./icon`、`./package.json` | 子路径导出；`./client` 是浏览器半区入口（[`package.json:7`](../../package.json#L7)） |
 | `engines.node` | `>=20` | Node 版本要求（[`package.json:19`](../../package.json#L19)） |
-| `engines.dsh` | `>=0.2.2-rc.3 <0.3.0-0` | DSH 兼容范围；插件市场与插件管理器据此判断能否安装（[`package.json:20`](../../package.json#L20)） |
+| `engines.dsh` | `>=0.2.2-rc.3 <0.4.0-0 \|\| >=0.3.0-0 <0.4.0-0 \|\| >=0.4.0-0 <0.5.0-0` | DSH 兼容范围：0.2.2-rc.3 起的 0.2.x、0.3.x 与 0.4.x（含 0.4.0-rc.x 预发布）；插件市场与插件管理器据此判断能否安装（[`package.json:20`](../../package.json#L20)） |
 | `dsh.bundle.patch` | `./cordis.patch.yml` | Bundle patch 文件（[`package.json:33`](../../package.json#L33)） |
 | `dsh.client.platform` | `web` | 浏览器半区只面向 Web 壳层（[`package.json:39`](../../package.json#L39)） |
 | `dsh.manifestVersion` | `1` | 插件清单版本（[`package.json:41`](../../package.json#L41)） |
@@ -338,17 +338,19 @@ description:
 | 项 | 当前声明/事实 |
 | --- | --- |
 | Node.js | `engines.node >= 20`；`.nvmrc` 为 22；CI 覆盖 20/22 |
-| DSH 版本 | `engines.dsh = ">=0.2.2-rc.3 <0.3.0-0"`：0.2.2-rc.3 是最近一次全链路验证的版本，0.3 起需重新验证后放宽（[`package.json:20`](../../package.json#L20)） |
+| DSH 版本 | `engines.dsh = ">=0.2.2-rc.3 <0.4.0-0 \|\| >=0.3.0-0 <0.4.0-0 \|\| >=0.4.0-0 <0.5.0-0"`：覆盖 0.2.2-rc.3 起的 0.2.x、0.3.x 与 0.4.x（含 0.4.0-rc.x）；0.4.0-rc.2 已做运行期接口核对（[`package.json:20`](../../package.json#L20)） |
 | 运行平台 | `dsh.client.platform = "web"`，即浏览器半区面向 DSH Web 壳层 |
 | 运行时依赖 | 无（`dependencies` / `peerDependencies` 均为空） |
 | 清单版本 | `dsh.manifestVersion = 1` |
 | 已验证环境 | 2026-11-18 在 Windows 桌面端 + 隔离 `dsh --profile web` + 真实模型下完成全链路 E2E（证据与报告见 gitignore 的 `.e2e/`；断言数 79） |
 
-`engines.dsh` 为什么带预发布下限：npm 的 SemVer 规则要求范围里至少有一个带预发布标签的比较符、且与被测版本处于同一 `major.minor.patch`，预发布版本才算匹配；直接写 `>=0.2.2` 会漏掉 `0.2.2-rc.3` 这类版本。上限写成 `<0.3.0-0` 而不是 `<0.3.0`，是因为在 `includePrerelease` 语义下 `0.3.0-rc.1 < 0.3.0` 会被判为满足，而 `<0.3.0-0` 能把 0.3 的预发布也挡在门外。写法与社区目录对 peer 依赖的建议一致。
+`engines.dsh` 为什么分三段并带预发布下限：npm 的 SemVer 规则要求范围里至少有一个带预发布标签的比较符、且与被测版本处于同一 `major.minor.patch`，预发布版本才算匹配；`>=0.2.2-rc.3 <0.4.0-0` 覆盖 0.2.2-rc.3 与 0.2.x，`>=0.3.0-0 <0.4.0-0` 覆盖 0.3 与 0.3.0 的预发布，`>=0.4.0-0 <0.5.0-0` 再覆盖 0.4 及其预发布（如 `0.4.0-rc.2`）。上界写成 `<0.5.0-0` 而不是 `<0.5.0`，是因为在 `includePrerelease` 语义下 `0.5.0-rc.1 < 0.5.0` 会被判为满足，而 `<0.5.0-0` 能把 0.5 的预发布也挡在门外。写法与社区目录对 peer 依赖的建议一致。
 
 因为 DSH 侧契约仍可能变化，以下内容在 DSH 升级后需要重新确认（详见 [架构总览](architecture.md#7-待按-dsh-版本确认的契约)）：
 
 - Cordis 服务 `webServer`、`connection`、`sessions`、`agents`、`sessionController` 的方法签名；
+- 模型目录与工作区路径的读取入口：较新 DSH 走 `modelController.catalog()` 与 `workspaceRegistry.environments.mainDirectory(id)`，旧宿主回退 `sessionController.modelCatalog()` 与 `workspace.path`；
+- 会话投影读取：较新 DSH 用 `sessionProjections.getProjections(session, ['userQuestions'])`，旧宿主回退 `stateOf(session, 'userQuestions')`；
 - `sessionController.prompt` 的 `mode: 'queue'` 与 `AbortSignal` 语义；
 - `turn/start`、`turn/end`、`turn/end.data.reason` 的结构；
 - Web 壳层 slot 名称 `main`、`sidebar.panellist`；

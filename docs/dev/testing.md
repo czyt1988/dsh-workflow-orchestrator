@@ -76,7 +76,7 @@ node --test test/engine.test.mjs test/store-routes.test.mjs test/i18n.test.mjs t
 | 定时/动作/等待的纯函数 | `nextOccurrence` 四种模式、`describeTimer`、`timerValidationProblems`、动作描述与校验 | [`test/engine.test.mjs:1278`](../../test/engine.test.mjs#L1278) |
 | 新节点校验 | 定时输出连线/星期/过期一次性、动作必填网址与命令、等待目标与输出连线 | [`test/engine.test.mjs:1309`](../../test/engine.test.mjs#L1309) |
 | 流程中间定时节点 | 等待到点后放行下游，节点 `timerState.firedAt` 与日志正确 | [`test/engine.test.mjs:1335`](../../test/engine.test.mjs#L1335) |
-| 入口定时节点手动执行 | 不等待、立即触发并跑完下游 | [`test/engine.test.mjs:1363`](../../test/engine.test.mjs#L1363) |
+| 入口定时节点手动执行 | 一次性入口节点等待到点才放行并跑完下游；周期入口节点立即触发；手动运行消耗的一次性时刻不会被调度器（含重启后）重复补跑 | [`test/engine.test.mjs:1363`](../../test/engine.test.mjs#L1363) |
 | 停止取消定时等待 | 不把运行挂到未来时间，节点 `cancelled` | [`test/engine.test.mjs:1382`](../../test/engine.test.mjs#L1382) |
 | 动作节点成功/失败 | 注入假执行器，断言动作收到、摘要写入、失败级联跳过 | [`test/engine.test.mjs:1402`](../../test/engine.test.mjs#L1402) |
 | 等待节点真正静默 | 目标任务运行中不完成；回合完成且连续两次静默后才放行下游 | [`test/engine.test.mjs:1443`](../../test/engine.test.mjs#L1443) |
@@ -124,7 +124,7 @@ node --test test/engine.test.mjs test/store-routes.test.mjs test/i18n.test.mjs t
 - **等待用户回复的真实链路**：单测已用假会话 + 假投影覆盖判定逻辑（上表后五行）；E2E 的补法是构造一个明确要求「先调用 `ask_user_question` 询问偏好，得到回答后再输出结论」的任务提示词，断言节点先进入「等待用户回复」（面板轮询 `waitingForUser`），用页面 API 或真实 UI 回答后节点回到「运行中」并最终「已完成」，且下游拿到的是回答之后的输出。该场景依赖真实模型按提示词调用提问工具，断言较脆，先以单测为准；
 - `executeTaskReal()` 里对 `sessionController` 的真实调用（创建/权限/模型/提示词）；
 - 判断节点的真实模型判定、终止节点的 E2E 场景（本次 E2E 只更新了「节点面板 4→7 张卡」的断言，判断/终止与新节点的真实流程需要在真实 DSH + 模型环境中补 scenario 后再写入断言）；
-- **定时节点的真实时间链路**：单测用注入时钟 + 短 `setTimeout` 覆盖一次性/周期调度、入口节点立即放行与停止取消；真实 DSH 下需要等待真实时钟到点（或用一次性的近未来时间）验证自动启动，属于 E2E 待补场景；
+- **定时节点的真实时间链路**：单测用注入时钟 + 短 `setTimeout` 覆盖一次性/周期调度、入口一次性节点等待到点、周期入口立即放行、手动运行消耗一次性触发后不重复补跑（含重启后的运行历史）与停止取消；真实 DSH 下需要等待真实时钟到点（或用一次性的近未来时间）验证自动启动，属于 E2E 待补场景；
 - **动作节点的真实平台动作**：单测通过 `executeAction` 注入假执行器，绝不真的关机/重启；真实执行器只在手工验收时使用，验证时必须先保持 `dryRun: true` 或选择无害动作（`log` / `open-url`）；
 - **等待任务完成节点的真实跨会话链路**：单测用假 sessions/agents 覆盖静默判定、子 Agent、提问、失败与停止；真实 DSH 下需要同时运行两个真实任务，再用手动执行的等待节点验证真正完成与子 Agent 场景；
 - **运行中改画布的完整链路**：单测用 `createLiveHarness()` 覆盖了「改提示词 / 追加节点 / 删除节点 / 校验失败 / 修订号探针」的调度语义；E2E 的补法是在一个 `A → B` 的工作流点「执行」后，趁 A 还在运行（提示词里要求模型等待或用长时间任务），在属性区改 B 的提示词并追加节点 C，断言消息窗口出现「运行中检测到工作流修改，已按最新定义继续」，且 B 的新会话提示词含新内容、C 也被调度；还要断言改 A 的提示词不会重启 A；

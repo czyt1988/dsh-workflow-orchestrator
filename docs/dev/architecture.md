@@ -109,12 +109,12 @@ flowchart TB
 | --- | --- | --- |
 | `permissionPresets` | [`lib/host/engine.js:2874`](../../lib/host/engine.js#L2874)、[`lib/host/catalogs.js:171`](../../lib/host/catalogs.js#L171) | 应用权限预设失败只记 `warn`，沿用会话默认权限 |
 | `subagents` | [`lib/host/engine.js`](../../lib/host/engine.js) 的 `checkChildWork()` | 不等待后台子代理，完成判定退化为「第一个结束轮次」；`waitForChildren` / `waitForTreeWork` 抛错时同样降级并记 `WARN`。两种 API 的返回语义相反：旧 API 返回「仍有工作」，新 API 返回「已汇合、需重新检查」 |
-| `sessionProjections` | [`lib/host/engine.js:550`](../../lib/host/engine.js#L550) | 感知不到限时提问超时后「仍可回答」的提问，等待用户回复的判定只剩前台等待信号，节点可能在用户回答前提前完成；记 `WARN`（每个节点一次） |
+| `sessionProjections` | [`lib/host/engine.js:550`](../../lib/host/engine.js#L550) | 感知不到限时提问超时后「仍可回答」的提问，等待用户回复的判定只剩前台等待信号，节点可能在用户回答前提前完成；记 `WARN`（每个节点一次）。新版宿主用 `getProjections()` 读取，旧宿主退回 `stateOf()` |
 | `sessionTitle` | [`lib/host/engine.js`](../../lib/host/engine.js) 的 `listWaitCandidates()` | 插件自己运行中的任务仍显示「工作流 / 节点」名，其它存活任务只能用会话 ID 作标题，列表可读性下降 |
 | `dshHomePath` | [`lib/index.js:27`](../../lib/index.js#L27)、[`lib/host/store.js:42`](../../lib/host/store.js#L42) | 回退到环境变量 `DSH_HOME`，再回退到 `~/.dsh` |
-| `workspaceRegistry` | [`lib/host/catalogs.js:169`](../../lib/host/catalogs.js#L169) | 工作区列表为空，`problems` 里记录 `workspaces` 失败 |
+| `workspaceRegistry` | [`lib/host/catalogs.js:169`](../../lib/host/catalogs.js#L169) | 工作区列表为空，`problems` 里记录 `workspaces` 失败；有列表时路径优先读 `workspace.path`（旧宿主），缺失时经 `environments.mainDirectory(workspace.defaultEnvironmentId)` 解析（DSH 0.4+） |
 | `agentPresets` | [`lib/host/catalogs.js:170`](../../lib/host/catalogs.js#L170) | 「模式」下拉为空，默认模式缺失 |
-| `sessionController.modelCatalog()` | [`lib/host/catalogs.js:195`](../../lib/host/catalogs.js#L195) | 模型目录为空，`modelFailures` 记录失败项 |
+| `modelController.catalog()`（较新 DSH）/ `sessionController.modelCatalog()`（旧宿主） | [`lib/host/catalogs.js:195`](../../lib/host/catalogs.js#L195) | 模型目录为空，`modelFailures` 记录失败项 |
 | `uiWorkspace`（浏览器半区） | [`lib/client.js:1987`](../../lib/client.js#L1987) | 「打开任务会话」退化为复制会话 ID 到剪贴板 |
 | `slots`（浏览器半区） | [`lib/client.js:3933`](../../lib/client.js#L3933) | 无法注册页面，面板不出现 |
 
@@ -217,11 +217,12 @@ sequenceDiagram
 
 ## 7. 待按 DSH 版本确认的契约
 
-仓库没有声明 DSH 版本或 `peerDependencies`，以下属于**宿主侧契约**，跨 DSH 版本可能变化：
+仓库用 `engines.dsh` 声明已验证范围（当前 `>=0.2.2-rc.3 <0.4.0-0 || >=0.3.0-0 <0.4.0-0 || >=0.4.0-0 <0.5.0-0`），不声明 `peerDependencies`。以下属于**宿主侧契约**，跨 DSH 版本可能变化：
 
 - `ctx.webServer.register({ kind: 'prefix', ... })` 的返回是否始终可调用，以及路由的 `auth` 策略是否仍默认 `'required'`。
 - 准入模型是否变化：DSH 0.2.2-rc.3 移除了 `connection.requestRejection`，改为按路由注册的 `auth` 策略在进入处理函数前准入，并把已准入的 Peer 作为第三个参数传入（[`lib/index.js:59`](../../lib/index.js#L59)、[`lib/host/routes.js:83`](../../lib/host/routes.js#L83)）。
 - `sessionController.create / selectModel / prompt / cancel` 的参数形状；其中 `prompt` 使用 `mode: 'queue'` 与 `AbortSignal`（[`lib/host/engine.js:2922`](../../lib/host/engine.js#L2922)）。
+- 模型目录与工作区路径的读取入口：较新 DSH 的模型目录走 `ctx.modelController.catalog()`、工作区主目录走 `ctx.workspaceRegistry.environments.mainDirectory(id)`；旧宿主的 `sessionController.modelCatalog()` / `workspace.path` 由 [`lib/host/catalogs.js`](../../lib/host/catalogs.js) 自动回退兼容。
 - 会话事件 `turn/start`、`turn/end` 与 `turn/end.data.reason` 的结构（[`lib/host/engine.js:613`](../../lib/host/engine.js#L613)）；后台子代理依赖的可选服务 `subagents.waitForChildren(agent)`（旧版）/ `subagents.waitForTreeWork(agent)`（现版本）/ `drainDescendants(agents)` 也属于宿主契约，缺失时自动降级。
 - Web 壳层 slot 名称 `main` 与 `sidebar.panellist`（[`lib/client.js:3933`](../../lib/client.js#L3933)）。
 

@@ -161,7 +161,7 @@ Implementation details are in the [architecture guide](docs/dev/architecture.md)
 
 ## Installation
 
-**Prerequisites**: DeepSeek Harness desktop must be installed (Node.js ≥ 20 is only needed for local development), and the DSH version must satisfy `engines.dsh` (currently `>=0.2.2-rc.3 <0.3.0-0`).
+**Prerequisites**: DeepSeek Harness desktop must be installed (Node.js ≥ 20 is only needed for local development), and the DSH version must satisfy `engines.dsh` (currently `>=0.2.2-rc.3 <0.4.0-0 || >=0.3.0-0 <0.4.0-0 || >=0.4.0-0 <0.5.0-0`, covering 0.2.x from 0.2.2-rc.3, 0.3.x and 0.4.x).
 
 ### Option 1: npm (recommended)
 
@@ -269,7 +269,7 @@ flowchart LR
 | Run from node | Runs only the selected node and the nodes reachable downstream; the rest are marked `not-run` ("not executed"), create no sessions and do not count as failures. |
 | Judge node | Creates a real session to evaluate upstream output; a `STOP` decision ends the whole run early. The decision text is transparent to downstream nodes, and an invalid decision degrades to `continue`. |
 | Terminate node | Creates no session; reaching it ends the run early. The stop reason and the in-flight task policy are configurable. |
-| Timer node (entry) | The host scheduler checks the schedule every 10 seconds and starts the whole workflow at the configured time; a manual **Run** releases the node immediately without waiting. A one-shot trigger is still caught up once within 10 minutes after its planned time (including when the app starts within 10 minutes after a restart); beyond that it is not caught up and only a DSH host-log warning is written. A manual run gets no grace: a one-shot instant that is more than 1 minute in the past fails validation. |
+| Timer node (entry) | The host scheduler checks the schedule every 10 seconds and starts the whole workflow at the configured time; on a manual **Run**, a one-shot instant still in the future waits until that time before releasing the node, while a periodic entry timer still releases immediately. A one-shot trigger is still caught up once within 10 minutes after its planned time (including when the app starts within 10 minutes after a restart); beyond that it is not caught up and only a DSH host-log warning is written. A one-shot instant consumed by a manual run is recorded so the scheduler does not start the run again. A manual run gets no grace: a one-shot instant that is more than 1 minute in the past fails validation. |
 | Timer node (mid-flow) | Waits for its next trigger after the run reaches it, then continues downstream; it fires once and does not loop inside the run. It needs an outgoing edge. |
 | Recurring triggers | Only an entry timer starts new runs; a due trigger is skipped (not queued) while the workflow is already running. The scheduler's last-fired bookkeeping lives in host memory and is recomputed from the restart instant when DSH restarts, so missed occurrences are not caught up. A manual run does not reset the schedule. |
 | Action node | Creates no task session and contributes nothing to downstream prompt context; performs one system or network action (dry run by default, log only); a failed action fails the node and cascades "skipped" downstream. |

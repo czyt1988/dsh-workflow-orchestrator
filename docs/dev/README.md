@@ -74,7 +74,7 @@ flowchart TB
 
 - **行为**：以 `lib/` 与 `test/` 的当前实现为准；文档中的阈值（并发 8、超时 6h、宽限 8s、日志上限等）都能在源码常量处找到引用。
 - **接口**：HTTP 路由以 [`lib/host/routes.js`](../../lib/host/routes.js) 为准；面板实际调用点在同文件的注释与 [`lib/client.js`](../../lib/client.js) 的 `call()`。
-- **DSH 侧契约**：插件只通过 Cordis 服务与 `window.__ModuleLoader__` 交互。仓库用 `engines.dsh` 声明已验证的 DSH 范围（当前 `>=0.2.2-rc.3 <0.3.0-0`），但不声明 `peerDependencies`；涉及 DSH 侧行为（slot 名称、`sessionController.prompt` 的 `mode` 取值等）时，文档会注明「需按 DSH 版本确认」。
+- **DSH 侧契约**：插件只通过 Cordis 服务与 `window.__ModuleLoader__` 交互。仓库用 `engines.dsh` 声明已验证的 DSH 范围（当前 `>=0.2.2-rc.3 <0.4.0-0 || >=0.3.0-0 <0.4.0-0 || >=0.4.0-0 <0.5.0-0`），但不声明 `peerDependencies`；涉及 DSH 侧行为（slot 名称、`sessionController.prompt` 的 `mode` 取值等）时，文档会注明「需按 DSH 版本确认」。
 
 ## 相关文档
 

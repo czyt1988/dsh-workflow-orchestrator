@@ -179,7 +179,7 @@ sequenceDiagram
 | `workspaces` | `workspaceRegistry.list()` | `{ id, title, path }` |
 | `agentPresets` | `agentPresets.remoteExportList()` | 过滤坏项；`name` 缺失时回退内置中文标签 |
 | `permissions` | `permissionPresets.catalog()` | `{ value, name, description? }` |
-| `modelProviders` | `sessionController.modelCatalog()` | 按 provider 分组，含 `reasoningEfforts`、`defaultEffort` |
+| `modelProviders` | `modelController.catalog()`（较新 DSH）；旧宿主回退 `sessionController.modelCatalog()` | 按 provider 分组，含 `reasoningEfforts`、`defaultEffort` |
 | `modelFailures` | 模型目录的失败项 | `{ id, name, message }` |
 | `defaults` | 上述四项的首选值 | 权限默认优先 `danger-full-access` |
 | `problems` | 各分区读取失败 | `{ section, message }`，面板据此显示提示 |

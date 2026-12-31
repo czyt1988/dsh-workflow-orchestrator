@@ -354,6 +354,7 @@ erDiagram
 | `id`、`workflowId`、`workflowName`、`startedAt`、`endedAt` | 是 | 运行标识与终态 |
 | `startNodeId` | 是 | `null` = 全量执行；字符串 = 本次「从节点开始执行」的起始节点 ID |
 | `trigger` | 是 | `null` 或 `{ kind: 'timer', nodeId, nodeTitle, scheduledAt, mode }`：本次运行是否由入口定时节点自动触发、由哪个节点与计划时间触发（[`lib/host/store.js`](../../lib/host/store.js) 的 `compactTrigger`） |
+| `consumedOnce` | 是 | `{ nodeId, scheduledAt }[]`：该运行内触发过的入口一次性定时时刻，用于让手动运行（或其它入口定时节点启动的运行）在运行结束后、甚至宿主重启后仍不会被调度器重复补触发；`trigger` 已记录的那一个不重复列入，旧记录缺省视为 `[]`（[`lib/host/store.js`](../../lib/host/store.js) 的 `compactConsumedOnce`） |
 | `status` | 是 | 运行终态；节点 `status` 可能是 `not-run` 或提前终止造成的 `skipped` |
 | `stopMode` | 是 | `null` / `detach` / `cancel-tasks` |
 | `terminated`、`terminatedBy`、`terminatedReason`、`terminatedAt` | 是 | 是否由判断/终止节点提前结束、由哪个节点触发、原因与时间（[`lib/host/store.js:316`](../../lib/host/store.js#L316)）；`terminatedReasonEn` 是原因的英文副本 |

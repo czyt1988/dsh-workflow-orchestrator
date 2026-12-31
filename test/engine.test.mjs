@@ -1017,6 +1017,36 @@ test('pendingUserQuestions tracks open ask calls and projected questions', () =>
   assert.equal(waiting.length, 0)
 })
 
+test('pendingUserQuestions reads the DSH 0.3+ getProjections API', () => {
+  const session = fakeSession('s-q-new')
+  const projections = {
+    getProjections(target, keys) {
+      assert.equal(target, session)
+      assert.deepEqual([...keys], ['userQuestions'])
+      return {
+        values: {
+          userQuestions: {
+            questions: {
+              active: [
+                {
+                  callId: 'c2',
+                  questions: [{ id: 'q2', question: '继续吗？', header: '确认', options: ['是', '否'] }],
+                  state: 'open',
+                },
+              ],
+            },
+          },
+        },
+      }
+    },
+  }
+  const waiting = pendingUserQuestions(session, -1, projections)
+  assert.equal(waiting.length, 1)
+  assert.equal(waiting[0].callId, 'c2')
+  assert.equal(waiting[0].state, 'open')
+  assert.equal(waiting[0].questions[0].question, '继续吗？')
+})
+
 test('a blocking user question suspends completion until the user answers', { timeout: 10000 }, async () => {
   const agent = { id: 's-ask', status: 'running', session: undefined }
   const session = fakeSession(agent.id)
@@ -1360,7 +1390,33 @@ test('a mid-flow timer waits for its instant and then releases downstream nodes'
   assert.ok(recorded[0].log.some((entry) => entry.message.includes('定时节点「定时」触发')))
 })
 
-test('a root timer node fires immediately on a manual run', { timeout: 5000 }, async () => {
+test('a root one-shot timer waits for its instant on a manual run', { timeout: 5000 }, async () => {
+  const started = []
+  const fireAt = Date.now() + 400
+  const { engine, recorded } = createControlHarness({
+    executeTask: async ({ node }) => {
+      started.push(node.id)
+      return { sessionId: `s-${node.id}`, output: 'ok' }
+    },
+  })
+  const definition = workflow(
+    [timerNode('t', '定时', { mode: 'once', at: fireAt }), task('b', '任务 B')],
+    [['t', 'b']],
+  )
+  const run = await engine.start(undefined, definition)
+  await delay(80)
+  assert.equal(started.includes('b'), false)
+  assert.equal(engine.getRun(run.id)?.nodes?.t?.status, 'running')
+  assert.equal(engine.getRun(run.id)?.nodes?.t?.timerState?.waitUntil, fireAt)
+  await waitFor(() => recorded.length === 1, 3000)
+  assert.deepEqual(started, ['b'])
+  assert.equal(recorded[0].status, 'completed')
+  assert.equal(recorded[0].nodes.t.status, 'completed')
+  assert.ok(recorded[0].log.some((entry) => entry.message.includes('开始等待')))
+  assert.ok(recorded[0].log.some((entry) => entry.message.includes('已到计划时间')))
+})
+
+test('a root periodic timer still fires immediately on a manual run', { timeout: 5000 }, async () => {
   const started = []
   const { engine, recorded } = createControlHarness({
     executeTask: async ({ node }) => {
@@ -1369,7 +1425,7 @@ test('a root timer node fires immediately on a manual run', { timeout: 5000 }, a
     },
   })
   const definition = workflow(
-    [timerNode('t', '定时', { mode: 'once', at: Date.now() + 3600000 }), task('b', '任务 B')],
+    [timerNode('t', '定时', { mode: 'daily', time: '03:00' }), task('b', '任务 B')],
     [['t', 'b']],
   )
   await engine.start(undefined, definition)
@@ -1680,6 +1736,47 @@ test('the scheduler auto-starts a one-shot timer workflow at its instant', { tim
   await engine.tickSchedules()
   await delay(50)
   assert.equal(recorded.length, 1)
+})
+
+test('a manual run consumes an entry one-shot so the scheduler does not replay it', { timeout: 8000 }, async () => {
+  const base = Date.now()
+  const nowRef = { value: base }
+  const fireAt = base + 250
+  let started = 0
+  const definition = {
+    ...workflow([timerNode('t', '定时', { mode: 'once', at: fireAt }), task('b', '任务 B')], [['t', 'b']]),
+    id: 'wf-manual-once',
+    name: '手动一次性',
+  }
+  const { engine, recorded } = createScheduleHarness({
+    workflows: [definition],
+    nowRef,
+    executeTask: async ({ node }) => {
+      started += 1
+      return { sessionId: `s-${node.id}`, output: 'ok' }
+    },
+  })
+  const run = await engine.start(definition.id)
+  await delay(80)
+  assert.equal(started, 0)
+  assert.equal(engine.getRun(run.id)?.nodes?.t?.status, 'running')
+  nowRef.value = fireAt + 1
+  await waitFor(() => recorded.length === 1, 4000)
+  assert.equal(started, 1)
+  assert.equal(recorded[0].trigger, null)
+  assert.deepEqual(recorded[0].consumedOnce, [{ nodeId: 't', scheduledAt: fireAt }])
+  // The scheduler sees the in-memory fired instant and does not replay it.
+  await engine.tickSchedules()
+  await delay(80)
+  assert.equal(recorded.length, 1)
+  // The durable run history keeps the same protection across a host restart
+  // inside the 10-minute catch-up window.
+  nowRef.value = fireAt + 4 * 60 * 1000
+  const restarted = createScheduleHarness({ workflows: [definition], nowRef, storedRuns: recorded })
+  await restarted.engine.tickSchedules()
+  await delay(80)
+  assert.equal(restarted.recorded.length, 0)
+  assert.equal(restarted.engine.schedulerSnapshot().workflows[0].fired, true)
 })
 
 test('the scheduler summary counts periodic workflows and exposes the next trigger', { timeout: 5000 }, async () => {

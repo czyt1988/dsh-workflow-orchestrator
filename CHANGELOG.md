@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- **入口一次性定时节点不再被立即放行**：此前没有输入连线的起始定时节点会在手动执行（或被其它入口定时节点启动的运行）里立即完成，设置 `2027-01-01 00:00` 的一次性定时一运行就流转到下游。现在时间尚未到达的一次性起始节点会进入「等待触发」，到设定时间才放行；周期起始节点的既有手动执行行为保持不变。手动运行里按时触发的一次性时刻会写入运行历史（`consumedOnce`）和内存调度表，在 10 分钟补触发窗口内（含宿主重启后）不会再次自动启动；属性区提示文案同步更新。
+- **兼容 DSH 0.4.0-rc.2（并尽量兼容旧版本）**：`engines.dsh` 放宽为 `>=0.2.2-rc.3 <0.4.0-0 || >=0.3.0-0 <0.4.0-0 || >=0.4.0-0 <0.5.0-0`；工作区主目录改由 `workspaceRegistry.environments.mainDirectory()` 读取（旧宿主回退 `workspace.path`），模型目录优先使用 `modelController.catalog()`（旧宿主回退 `sessionController.modelCatalog()`），`userQuestions` 会话投影优先使用 `sessionProjections.getProjections()`（旧宿主回退 `stateOf()`）。新增调度器去重与目录/投影兼容的单元测试。
 - **Release 正文里的链接不再 404**：GitHub Release 正文渲染在 `/releases/tag/<tag>` 下，此前直接转发的仓库相对链接（如 `[CHANGELOG.md](CHANGELOG.md)`）会被解析成 `/releases/tag/CHANGELOG.md`。现在 [`tools/release-notes.mjs`](tools/release-notes.mjs) 会把它们改写成指向该 tag 快照的绝对地址 `https://github.com/<owner>/<repo>/blob/<tag>/…`；绝对地址、协议相对地址、纯锚点与越出仓库根的 `../` 路径保持原样。v0.5.0 已发布的正文也已按此修正。
 
 ## [0.5.0] - 2026-12-17
